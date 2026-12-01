@@ -18,6 +18,17 @@
         <EmbeddedResource Include="wycheproof_a256cbc_hs512_test.json"/>
         <EmbeddedResource Include="wycheproof_ecdsa_secp256k1_sha256_test.json"/>
         <EmbeddedResource Include="wycheproof_ecdsa_secp256k1_sha256_p1363_test.json"/>
+        <EmbeddedResource Include="wycheproof_aes_gcm_test.json"/>
+        <EmbeddedResource Include="wycheproof_ecdh_secp256k1_test.json"/>
+        <EmbeddedResource Include="wycheproof_ecdh_secp256r1_ecpoint_test.json"/>
+        <EmbeddedResource Include="wycheproof_ecdh_secp384r1_ecpoint_test.json"/>
+        <EmbeddedResource Include="wycheproof_ecdh_secp521r1_ecpoint_test.json"/>
         <EmbeddedResource Include="Jose\*.json"/>
+        <EmbeddedResource Include="Ecies\*.json"/>
+    </ItemGroup>
+    <ItemGroup>
+        <!-- Why: the ECIES oracles are standalone programs that generate the fixtures, not part of this project. See Ecies/Oracles/README.md. -->
+        <Compile Remove="Ecies\Oracles\**"/>
+        <None Remove="Ecies\Oracles\**"/>
     </ItemGroup>
 </Project>

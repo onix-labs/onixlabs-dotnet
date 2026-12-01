@@ -15,6 +15,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using OnixLabs.Security.Cryptography.UnitTests.Data;
@@ -426,6 +427,23 @@ public sealed class EciesTests
         Assert.Throws<ArgumentOutOfRangeException>(() => EciesScheme.CreateSec1(HashAlgorithmName.SHA256, 64));
         Assert.Throws<ArgumentException>(() => EciesScheme.CreateBouncyCastle(HashAlgorithmName.SHA1, new byte[12]));
         Assert.Throws<ArgumentOutOfRangeException>(() => EciesScheme.CreateBouncyCastle(HashAlgorithmName.SHA1, iv, 128, 100));
+    }
+
+    [Fact(DisplayName = "EciesSchemeKind must list its four families, and every variant must report its family")]
+    public void EciesSchemeKindMustListItsFamilies()
+    {
+        // Given
+        byte[] iv = new byte[16];
+
+        // Then
+        Assert.Equal(["Sec1", "BouncyCastle", "Apple", "Ethereum"], EciesSchemeKind.GetAll().OrderBy(kind => kind.Value).Select(kind => kind.Name));
+        Assert.Same(EciesSchemeKind.Apple, EciesSchemeKind.FromName("Apple"));
+        Assert.Same(EciesSchemeKind.Ethereum, EciesSchemeKind.FromValue(3));
+        Assert.Same(EciesSchemeKind.Sec1, EciesScheme.Sec1.Kind);
+        Assert.Same(EciesSchemeKind.Sec1, EciesScheme.CreateSec1(HashAlgorithmName.SHA512, 256).Kind);
+        Assert.Same(EciesSchemeKind.BouncyCastle, EciesScheme.CreateBouncyCastle(HashAlgorithmName.SHA1, iv).Kind);
+        Assert.Same(EciesSchemeKind.Apple, EciesScheme.Apple.Kind);
+        Assert.Same(EciesSchemeKind.Ethereum, EciesScheme.Ethereum.Kind);
     }
 
     /// <summary>

@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+using System;
 using System.Security.Cryptography;
 
 namespace OnixLabs.Security.Cryptography;
@@ -357,5 +358,40 @@ public sealed partial class Ecies : ECAlgorithm
         fieldLength = length;
         hasPrivateKey = hasPrivate;
         KeySizeValue = oid == P521Oid ? 521 : length * 8;
+    }
+
+    /// <summary>
+    /// Checks that the specified variant is not <see langword="null"/>, that the current instance is not disposed, and that the variant
+    /// supports the key's curve.
+    /// </summary>
+    /// <param name="scheme">The ECIES variant.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown when the current instance has been disposed.</exception>
+    /// <exception cref="CryptographicException">
+    /// Thrown when the variant is Apple's and the curve is secp256k1, which Apple does not support, or the variant is go-ethereum's and the
+    /// curve is not secp256k1, the only curve go-ethereum's ECIES can use.
+    /// </exception>
+    private void RequireSupported(EciesScheme scheme)
+    {
+        ArgumentNullException.ThrowIfNull(scheme);
+        ObjectDisposedException.ThrowIf(isDisposed, this);
+
+        scheme.Kind.RequireCurve(curveOid);
+    }
+
+    /// <summary>
+    /// Left-pads the specified raw shared secret with zeros to the field length, which SEC 1 v2 §2.3.5 requires, zeroing the original if a
+    /// copy is made.
+    /// </summary>
+    /// <param name="sharedSecret">The raw shared secret.</param>
+    /// <returns>Returns the shared secret, the field length long.</returns>
+    private byte[] PadSharedSecret(byte[] sharedSecret)
+    {
+        if (sharedSecret.Length == fieldLength) return sharedSecret;
+
+        byte[] padded = new byte[fieldLength];
+        sharedSecret.CopyTo(padded, fieldLength - sharedSecret.Length);
+        CryptographicOperations.ZeroMemory(sharedSecret);
+        return padded;
     }
 }

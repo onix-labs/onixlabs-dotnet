@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+using System;
 using System.Security.Cryptography;
 
 namespace OnixLabs.Security.Cryptography;
@@ -59,6 +60,23 @@ public sealed class EciesScheme : IEquatable<EciesScheme>
     internal const int BlockLength = 16;
 
     /// <summary>
+    /// The SEC 1 variant with SHA-256 and AES-128: the X9.63 key derivation function with SHA-256, AES-128-CBC, and HMAC-SHA-256 with a
+    /// 32-byte key and tag.
+    /// </summary>
+    public static readonly EciesScheme Sec1 = CreateSec1(HashAlgorithmName.SHA256);
+
+    /// <summary>
+    /// Apple's <c>eciesEncryptionCofactorVariableIVX963SHA256AESGCM</c> variant, which Apple recommends, and which is the same as its
+    /// <c>Standard</c> counterpart on every supported curve.
+    /// </summary>
+    public static readonly EciesScheme Apple = CreateApple(HashAlgorithmName.SHA256);
+
+    /// <summary>
+    /// go-ethereum's variant, <c>ECIES_AES128_SHA256</c>, for secp256k1 keys.
+    /// </summary>
+    public static readonly EciesScheme Ethereum = new(EciesSchemeKind.Ethereum, default, 0, 0, [], false);
+
+    /// <summary>
     /// The initialization vector of the Bouncy Castle variant, or empty for the other variants.
     /// </summary>
     private readonly byte[] iv;
@@ -89,29 +107,11 @@ public sealed class EciesScheme : IEquatable<EciesScheme>
     }
 
     /// <summary>
-    /// Gets the SEC 1 variant with SHA-256 and AES-128: the X9.63 key derivation function with SHA-256, AES-128-CBC, and HMAC-SHA-256 with
-    /// a 32-byte key and tag.
+    /// Gets the family of the current variant: <see cref="EciesSchemeKind.Sec1"/>, <see cref="EciesSchemeKind.BouncyCastle"/>,
+    /// <see cref="EciesSchemeKind.Apple"/> or <see cref="EciesSchemeKind.Ethereum"/>.
     /// </summary>
-    /// <value>The SEC 1 variant with SHA-256 and AES-128.</value>
-    public static EciesScheme Sec1 { get; } = CreateSec1(HashAlgorithmName.SHA256);
-
-    /// <summary>
-    /// Gets Apple's <c>eciesEncryptionCofactorVariableIVX963SHA256AESGCM</c> variant, which Apple recommends, and which is the same as its
-    /// <c>Standard</c> counterpart on every supported curve.
-    /// </summary>
-    /// <value>Apple's variant with SHA-256 and a derived nonce.</value>
-    public static EciesScheme Apple { get; } = CreateApple(HashAlgorithmName.SHA256);
-
-    /// <summary>
-    /// Gets go-ethereum's variant, <c>ECIES_AES128_SHA256</c>, for secp256k1 keys.
-    /// </summary>
-    /// <value>go-ethereum's variant.</value>
-    public static EciesScheme Ethereum { get; } = new(EciesSchemeKind.Ethereum, default, 0, 0, [], false);
-
-    /// <summary>
-    /// Gets the family of the current variant.
-    /// </summary>
-    internal EciesSchemeKind Kind { get; }
+    /// <value>The family of the current variant.</value>
+    public EciesSchemeKind Kind { get; }
 
     /// <summary>
     /// Gets the hash algorithm of the key derivation function and the MAC; for <see cref="Ethereum"/>, the default, since it is fixed.
@@ -249,14 +249,17 @@ public sealed class EciesScheme : IEquatable<EciesScheme>
     /// Gets a description of the current variant.
     /// </summary>
     /// <returns>Returns a description of the current variant, such as <c>SEC 1 (SHA256, AES-128-CBC)</c>.</returns>
-    public override string ToString() => Kind switch
+    public override string ToString()
     {
-        EciesSchemeKind.Sec1 => $"SEC 1 ({HashAlgorithm.Name}, AES-{CipherKeySizeInBytes * 8}-CBC)",
-        EciesSchemeKind.BouncyCastle => $"Bouncy Castle ({HashAlgorithm.Name}, AES-{CipherKeySizeInBytes * 8}-CBC, " +
-                                        $"HMAC key {MacKeySizeInBytes * 8} bits)",
-        EciesSchemeKind.Apple => $"Apple ({HashAlgorithm.Name}, AES-GCM, {(UseVariableIv ? "variable" : "zero")} IV)",
-        _ => "Ethereum"
-    };
+        if (Kind == EciesSchemeKind.Sec1) return $"SEC 1 ({HashAlgorithm.Name}, AES-{CipherKeySizeInBytes * 8}-CBC)";
+
+        if (Kind == EciesSchemeKind.BouncyCastle)
+            return $"Bouncy Castle ({HashAlgorithm.Name}, AES-{CipherKeySizeInBytes * 8}-CBC, HMAC key {MacKeySizeInBytes * 8} bits)";
+
+        if (Kind == EciesSchemeKind.Apple) return $"Apple ({HashAlgorithm.Name}, AES-GCM, {(UseVariableIv ? "variable" : "zero")} IV)";
+
+        return "Ethereum";
+    }
 
     /// <summary>
     /// Gets the output length of the specified hash algorithm, checking that it is SHA-1, SHA-256, SHA-384 or SHA-512.

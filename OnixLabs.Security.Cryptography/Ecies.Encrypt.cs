@@ -33,16 +33,7 @@ public sealed partial class Ecies
         ArgumentOutOfRangeException.ThrowIfNegative(plaintextLength);
         RequireSupported(scheme);
 
-        int pointLength = 1 + (2 * fieldLength);
-
-        return checked(scheme.Kind switch
-        {
-            EciesSchemeKind.Sec1 or EciesSchemeKind.BouncyCastle =>
-                pointLength + (((plaintextLength / EciesScheme.BlockLength) + 1) * EciesScheme.BlockLength) +
-                EciesScheme.GetHashLength(scheme.HashAlgorithm),
-            EciesSchemeKind.Apple => pointLength + plaintextLength + GcmTagLength,
-            _ => pointLength + EciesScheme.BlockLength + plaintextLength + GetEthereumParameters().HashLength
-        });
+        return checked(1 + (2 * fieldLength) + scheme.Kind.GetBodyLength(scheme, plaintextLength));
     }
 
     /// <summary>
@@ -184,7 +175,7 @@ public sealed partial class Ecies
 
     /// <summary>
     /// Encrypts the specified data: generates an ephemeral key pair, writes its public key R, derives the shared secret Z with the current
-    /// public key, and then encrypts and authenticates as the variant specifies.
+    /// public key, and then has the variant's family encrypt and authenticate.
     /// </summary>
     /// <param name="data">The data to encrypt.</param>
     /// <param name="destination">The buffer that receives the ciphertext, which is exactly <see cref="GetCiphertextLength"/> long.</param>
@@ -202,7 +193,7 @@ public sealed partial class Ecies
         ECParameters? ephemeralKey,
         ReadOnlySpan<byte> iv)
     {
-        RequireSharedInfo(scheme, sharedInfo1, sharedInfo2);
+        scheme.Kind.RequireSharedInfo(sharedInfo1, sharedInfo2);
         Require(!data.Overlaps(destination), "The destination must not overlap the data.", nameof(destination));
 
         using ECDiffieHellman ephemeral = CreateKeyAgreement(curveOid);
@@ -224,127 +215,11 @@ public sealed partial class Ecies
 
         try
         {
-            switch (scheme.Kind)
-            {
-                case EciesSchemeKind.Sec1 or EciesSchemeKind.BouncyCastle:
-                    EncryptCbcHmac(scheme, point, sharedSecret, data, body, sharedInfo1, sharedInfo2);
-                    break;
-                case EciesSchemeKind.Apple:
-                    EncryptApple(scheme, point, sharedSecret, data, body);
-                    break;
-                default:
-                    EncryptEthereum(sharedSecret, data, body, sharedInfo1, sharedInfo2, iv);
-                    break;
-            }
+            scheme.Kind.Encrypt(scheme, point, sharedSecret, data, body, sharedInfo1, sharedInfo2, iv);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(sharedSecret);
-        }
-    }
-
-    /// <summary>
-    /// Encrypts with AES-CBC and authenticates with HMAC, as the SEC 1 and Bouncy Castle variants do.
-    /// </summary>
-    /// <param name="scheme">The ECIES variant.</param>
-    /// <param name="point">The encoded ephemeral public key R.</param>
-    /// <param name="sharedSecret">The shared secret Z.</param>
-    /// <param name="data">The data to encrypt.</param>
-    /// <param name="body">The buffer that receives EM ‖ D.</param>
-    /// <param name="sharedInfo1">SharedInfo1, or empty.</param>
-    /// <param name="sharedInfo2">SharedInfo2, or empty.</param>
-    private static void EncryptCbcHmac(
-        EciesScheme scheme,
-        ReadOnlySpan<byte> point,
-        ReadOnlySpan<byte> sharedSecret,
-        ReadOnlySpan<byte> data,
-        Span<byte> body,
-        ReadOnlySpan<byte> sharedInfo1,
-        ReadOnlySpan<byte> sharedInfo2)
-    {
-        int cipherKeyLength = scheme.CipherKeySizeInBytes;
-        Span<byte> keys = stackalloc byte[cipherKeyLength + scheme.MacKeySizeInBytes];
-
-        try
-        {
-            DeriveCbcHmacKeys(scheme, point, sharedSecret, sharedInfo1, keys);
-
-            using Aes aes = CreateAes(keys[..cipherKeyLength]);
-            int encryptedLength = aes.EncryptCbc(data, GetCbcIv(scheme), body, PaddingMode.PKCS7);
-
-            ComputeCbcHmacTag(scheme, keys[cipherKeyLength..], body[..encryptedLength], sharedInfo2, body[encryptedLength..]);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(keys);
-        }
-    }
-
-    /// <summary>
-    /// Encrypts and authenticates with AES-GCM, as Apple's variant does.
-    /// </summary>
-    /// <param name="scheme">The ECIES variant.</param>
-    /// <param name="point">The encoded ephemeral public key R.</param>
-    /// <param name="sharedSecret">The shared secret Z.</param>
-    /// <param name="data">The data to encrypt.</param>
-    /// <param name="body">The buffer that receives C ‖ T.</param>
-    private void EncryptApple(EciesScheme scheme, ReadOnlySpan<byte> point, ReadOnlySpan<byte> sharedSecret, ReadOnlySpan<byte> data, Span<byte> body)
-    {
-        int keyLength = GetAppleKeyLength();
-        Span<byte> derived = stackalloc byte[keyLength + EciesScheme.BlockLength];
-
-        try
-        {
-            X963Kdf.DeriveKey(scheme.HashAlgorithm, sharedSecret, derived, point);
-
-            using AesGcmAnyNonce gcm = new(derived[..keyLength], GcmTagLength);
-            gcm.Encrypt(GetAppleNonce(scheme, derived[keyLength..]), data, body[..data.Length], body[data.Length..]);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(derived);
-        }
-    }
-
-    /// <summary>
-    /// Encrypts with AES-CTR and authenticates with HMAC, as go-ethereum's variant does.
-    /// </summary>
-    /// <param name="sharedSecret">The shared secret Z.</param>
-    /// <param name="data">The data to encrypt.</param>
-    /// <param name="body">The buffer that receives IV ‖ C ‖ D.</param>
-    /// <param name="sharedInfo1">s1, or empty.</param>
-    /// <param name="sharedInfo2">s2, or empty.</param>
-    /// <param name="iv">The initialization vector to use, or empty to generate one.</param>
-    private static void EncryptEthereum(
-        ReadOnlySpan<byte> sharedSecret,
-        ReadOnlySpan<byte> data,
-        Span<byte> body,
-        ReadOnlySpan<byte> sharedInfo1,
-        ReadOnlySpan<byte> sharedInfo2,
-        ReadOnlySpan<byte> iv)
-    {
-        (int keyLength, HashAlgorithmName hashAlgorithm, int hashLength) = GetEthereumParameters();
-        Span<byte> derived = stackalloc byte[keyLength + hashLength];
-        Span<byte> counter = stackalloc byte[EciesScheme.BlockLength];
-        int encryptedLength = EciesScheme.BlockLength + data.Length;
-
-        try
-        {
-            DeriveEthereumKeys(hashAlgorithm, sharedSecret, sharedInfo1, keyLength, derived);
-
-            if (iv.IsEmpty) RandomNumberGenerator.Fill(body[..EciesScheme.BlockLength]);
-            else iv.CopyTo(body);
-
-            body[..EciesScheme.BlockLength].CopyTo(counter);
-
-            using Aes aes = CreateAes(derived[..keyLength]);
-            AesCounterMode.Transform(aes, counter, data, body[EciesScheme.BlockLength..encryptedLength], incrementWholeBlock: true);
-
-            ComputeHmac(hashAlgorithm, derived[keyLength..], body[..encryptedLength], sharedInfo2, lengthTag: false, body[encryptedLength..]);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(derived);
         }
     }
 

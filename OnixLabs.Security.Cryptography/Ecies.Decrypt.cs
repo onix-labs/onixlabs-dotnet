@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+using System;
 using System.Security.Cryptography;
 
 namespace OnixLabs.Security.Cryptography;
@@ -159,7 +160,7 @@ public sealed partial class Ecies
 
     /// <summary>
     /// Decrypts the specified ciphertext: reads the ephemeral public key R, derives the shared secret Z with the current private key, and
-    /// then verifies and decrypts as the variant specifies.
+    /// then has the variant's family verify and decrypt.
     /// </summary>
     /// <param name="data">The ciphertext.</param>
     /// <param name="scheme">The ECIES variant.</param>
@@ -175,181 +176,28 @@ public sealed partial class Ecies
         out int length)
     {
         RequireSupported(scheme);
-        RequireSharedInfo(scheme, sharedInfo1, sharedInfo2);
+        scheme.Kind.RequireSharedInfo(sharedInfo1, sharedInfo2);
 
         if (!hasPrivateKey)
             throw new CryptographicException("Object contains only the public half of a key pair. A private key must also be provided.");
 
         int pointLength = GetEncodedPointLength(data, scheme);
-        int tagLength = scheme.Kind switch
-        {
-            EciesSchemeKind.Sec1 or EciesSchemeKind.BouncyCastle => EciesScheme.GetHashLength(scheme.HashAlgorithm),
-            EciesSchemeKind.Apple => GcmTagLength,
-            _ => GetEthereumParameters().HashLength
-        };
+        int tagLength = scheme.Kind.GetTagLength(scheme);
 
-        // Why: AES-CBC needs at least one block, and go-ethereum's message carries a block-long IV; Apple's may be empty.
-        int minimumLength = pointLength + tagLength + (scheme.Kind == EciesSchemeKind.Apple ? 0 : EciesScheme.BlockLength);
-
-        if (data.Length < minimumLength) throw new CryptographicException("The ciphertext is too short.");
+        if (data.Length < pointLength + scheme.Kind.MinimumEncryptedLength + tagLength)
+            throw new CryptographicException("The ciphertext is too short.");
 
         ReadOnlySpan<byte> point = data[..pointLength];
-        ReadOnlySpan<byte> encrypted = data[pointLength..^tagLength];
-        ReadOnlySpan<byte> tag = data[^tagLength..];
         byte[] sharedSecret = DeriveSharedSecret(point);
 
         try
         {
-            return scheme.Kind switch
-            {
-                EciesSchemeKind.Sec1 or EciesSchemeKind.BouncyCastle =>
-                    DecryptCbcHmac(scheme, point, sharedSecret, encrypted, tag, sharedInfo1, sharedInfo2, out length),
-                EciesSchemeKind.Apple => DecryptApple(scheme, point, sharedSecret, encrypted, tag, out length),
-                _ => DecryptEthereum(sharedSecret, encrypted, tag, sharedInfo1, sharedInfo2, out length)
-            };
+            return scheme.Kind.Decrypt(
+                scheme, point, sharedSecret, data[pointLength..^tagLength], data[^tagLength..], sharedInfo1, sharedInfo2, out length);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(sharedSecret);
-        }
-    }
-
-    /// <summary>
-    /// Verifies the HMAC tag, and only then decrypts with AES-CBC, as the SEC 1 and Bouncy Castle variants do.
-    /// </summary>
-    /// <param name="scheme">The ECIES variant.</param>
-    /// <param name="point">The encoded ephemeral public key R, as received.</param>
-    /// <param name="sharedSecret">The shared secret Z.</param>
-    /// <param name="encrypted">The encrypted message EM.</param>
-    /// <param name="tag">The tag D.</param>
-    /// <param name="sharedInfo1">SharedInfo1, or empty.</param>
-    /// <param name="sharedInfo2">SharedInfo2, or empty.</param>
-    /// <param name="length">When this method returns, contains the length of the plaintext.</param>
-    /// <returns>Returns a new buffer holding the plaintext.</returns>
-    private static byte[] DecryptCbcHmac(
-        EciesScheme scheme,
-        ReadOnlySpan<byte> point,
-        ReadOnlySpan<byte> sharedSecret,
-        ReadOnlySpan<byte> encrypted,
-        ReadOnlySpan<byte> tag,
-        ReadOnlySpan<byte> sharedInfo1,
-        ReadOnlySpan<byte> sharedInfo2,
-        out int length)
-    {
-        int cipherKeyLength = scheme.CipherKeySizeInBytes;
-        Span<byte> keys = stackalloc byte[cipherKeyLength + scheme.MacKeySizeInBytes];
-        Span<byte> expected = stackalloc byte[tag.Length];
-
-        try
-        {
-            DeriveCbcHmacKeys(scheme, point, sharedSecret, sharedInfo1, keys);
-            ComputeCbcHmacTag(scheme, keys[cipherKeyLength..], encrypted, sharedInfo2, expected);
-
-            bool isAuthentic = CryptographicOperations.FixedTimeEquals(expected, tag);
-            bool isWholeBlocks = encrypted.Length % EciesScheme.BlockLength == 0;
-
-            if (!isAuthentic || !isWholeBlocks) throw new AuthenticationTagMismatchException();
-
-            using Aes aes = CreateAes(keys[..cipherKeyLength]);
-            byte[] plaintext = new byte[encrypted.Length];
-
-            try
-            {
-                length = aes.DecryptCbc(encrypted, GetCbcIv(scheme), plaintext, PaddingMode.PKCS7);
-                return plaintext;
-            }
-            catch
-            {
-                CryptographicOperations.ZeroMemory(plaintext);
-                throw;
-            }
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(keys);
-        }
-    }
-
-    /// <summary>
-    /// Verifies and decrypts with AES-GCM, as Apple's variant does.
-    /// </summary>
-    /// <param name="scheme">The ECIES variant.</param>
-    /// <param name="point">The encoded ephemeral public key R.</param>
-    /// <param name="sharedSecret">The shared secret Z.</param>
-    /// <param name="encrypted">The ciphertext C.</param>
-    /// <param name="tag">The tag T.</param>
-    /// <param name="length">When this method returns, contains the length of the plaintext.</param>
-    /// <returns>Returns a new buffer holding the plaintext.</returns>
-    private byte[] DecryptApple(
-        EciesScheme scheme,
-        ReadOnlySpan<byte> point,
-        ReadOnlySpan<byte> sharedSecret,
-        ReadOnlySpan<byte> encrypted,
-        ReadOnlySpan<byte> tag,
-        out int length)
-    {
-        int keyLength = GetAppleKeyLength();
-        Span<byte> derived = stackalloc byte[keyLength + EciesScheme.BlockLength];
-
-        try
-        {
-            X963Kdf.DeriveKey(scheme.HashAlgorithm, sharedSecret, derived, point);
-
-            using AesGcmAnyNonce gcm = new(derived[..keyLength], GcmTagLength);
-            byte[] plaintext = new byte[encrypted.Length];
-            gcm.Decrypt(GetAppleNonce(scheme, derived[keyLength..]), encrypted, tag, plaintext);
-
-            length = plaintext.Length;
-            return plaintext;
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(derived);
-        }
-    }
-
-    /// <summary>
-    /// Verifies the HMAC tag, and only then decrypts with AES-CTR, as go-ethereum's variant does.
-    /// </summary>
-    /// <param name="sharedSecret">The shared secret Z.</param>
-    /// <param name="encrypted">The encrypted message IV ‖ C.</param>
-    /// <param name="tag">The tag D.</param>
-    /// <param name="sharedInfo1">s1, or empty.</param>
-    /// <param name="sharedInfo2">s2, or empty.</param>
-    /// <param name="length">When this method returns, contains the length of the plaintext.</param>
-    /// <returns>Returns a new buffer holding the plaintext.</returns>
-    private static byte[] DecryptEthereum(
-        ReadOnlySpan<byte> sharedSecret,
-        ReadOnlySpan<byte> encrypted,
-        ReadOnlySpan<byte> tag,
-        ReadOnlySpan<byte> sharedInfo1,
-        ReadOnlySpan<byte> sharedInfo2,
-        out int length)
-    {
-        (int keyLength, HashAlgorithmName hashAlgorithm, int hashLength) = GetEthereumParameters();
-        Span<byte> derived = stackalloc byte[keyLength + hashLength];
-        Span<byte> expected = stackalloc byte[hashLength];
-        Span<byte> counter = stackalloc byte[EciesScheme.BlockLength];
-
-        try
-        {
-            DeriveEthereumKeys(hashAlgorithm, sharedSecret, sharedInfo1, keyLength, derived);
-            ComputeHmac(hashAlgorithm, derived[keyLength..], encrypted, sharedInfo2, lengthTag: false, expected);
-
-            if (!CryptographicOperations.FixedTimeEquals(expected, tag)) throw new AuthenticationTagMismatchException();
-
-            encrypted[..EciesScheme.BlockLength].CopyTo(counter);
-            byte[] plaintext = new byte[encrypted.Length - EciesScheme.BlockLength];
-
-            using Aes aes = CreateAes(derived[..keyLength]);
-            AesCounterMode.Transform(aes, counter, encrypted[EciesScheme.BlockLength..], plaintext, incrementWholeBlock: true);
-
-            length = plaintext.Length;
-            return plaintext;
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(derived);
         }
     }
 
@@ -365,7 +213,7 @@ public sealed partial class Ecies
     /// </exception>
     private int GetEncodedPointLength(ReadOnlySpan<byte> data, EciesScheme scheme)
     {
-        bool allowsCompressed = scheme.Kind is EciesSchemeKind.Sec1 or EciesSchemeKind.BouncyCastle;
+        bool allowsCompressed = scheme.Kind.AllowsCompressedPoint;
 
         return data.IsEmpty ? throw new CryptographicException("The ciphertext is empty.") : data[0] switch
         {

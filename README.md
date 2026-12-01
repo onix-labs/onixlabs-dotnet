@@ -88,6 +88,7 @@ Strongly typed cryptographic primitives and structures with value semantics, des
 -   Ed25519 to X25519 public key conversion (`EddsaPublicKey.ToXdhPublicKey`), by the birational map of RFC 7748, refusing invalid keys and points of small order
 -   X25519 Diffie-Hellman key implementation (`XdhPrivateKey`, `XdhPublicKey`) on every target framework, using .NET's own X25519 where it is supported and managed code elsewhere
 -   Raw shared secrets for key derivation (`DeriveRawSharedSecret`) as well as hashed ones (`DeriveSharedSecret`), on both ECDH and X25519 keys, with public key validation
+-   AES-CBC-HMAC-SHA2 authenticated encryption (`AesCbcHmacSha2`): `A128CBC-HS256`, `A192CBC-HS384` and `A256CBC-HS512` from RFC 7518, chosen by the key's length, shaped like .NET's `AesGcm`
 -   secp256k1 ECDSA signature verification (JOSE `ES256K`) through `EcdsaPublicKey` on every platform, using the platform's implementation where it supports the curve and managed code elsewhere
 -   JOSE, in the `OnixLabs.Security.Cryptography.Jose` namespace, with exactly what DIDComm Messaging v2.1 needs to sign and encrypt messages:
     -   JSON Web Keys (`JsonWebKey`): OKP (X25519, Ed25519) and EC (P-256, P-384, P-521, secp256k1), converted to and from the library's key types, with RFC 7638 thumbprints

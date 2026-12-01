@@ -14,6 +14,7 @@
 
 using System;
 using System.Security.Cryptography;
+using OnixLabs.Security.Cryptography.UnitTests.Data;
 
 namespace OnixLabs.Security.Cryptography.UnitTests;
 
@@ -87,6 +88,53 @@ public sealed class AesCbcHmacSha2Tests
         Assert.Equal(plaintext, decrypted);
     }
 
+    /// <summary>
+    /// Verifies the Project Wycheproof vectors for A128CBC-HS256, A192CBC-HS384 and A256CBC-HS512. Valid vectors must encrypt to the given
+    /// ciphertext and tag, and decrypt back to the message, through both the array and buffer forms. Invalid vectors, whose tags have been
+    /// modified, must fail authentication without writing any plaintext.
+    /// </summary>
+    [Theory(DisplayName = "AesCbcHmacSha2 must satisfy Project Wycheproof AES_CBC_HMAC_SHA2 test vectors")]
+    [WycheproofAesCbcHmacSha2Data]
+    public void AesCbcHmacSha2MustSatisfyWycheproofTestVectors(
+        string algorithm,
+        int tcId,
+        byte[] key,
+        byte[] iv,
+        byte[] associatedData,
+        byte[] message,
+        byte[] ciphertext,
+        byte[] tag,
+        string result,
+        string flags)
+    {
+        // Given
+        _ = (algorithm, tcId, flags);
+        using AesCbcHmacSha2 cipher = new(key);
+        byte[] plaintext = new byte[ciphertext.Length];
+
+        // When
+        Exception? exception = Record.Exception(() => cipher.Decrypt(iv, ciphertext, tag, plaintext, associatedData));
+
+        // Then
+        if (result == "valid")
+        {
+            byte[] actualCiphertext = new byte[AesCbcHmacSha2.GetCiphertextLength(message.Length)];
+            byte[] actualTag = new byte[cipher.TagSizeInBytes];
+            cipher.Encrypt(iv, message, actualCiphertext, actualTag, associatedData);
+
+            Assert.Null(exception);
+            Assert.Equal(message, plaintext.AsSpan(0, message.Length).ToArray());
+            Assert.Equal(message, cipher.Decrypt(iv, ciphertext, tag, associatedData));
+            Assert.Equal(ciphertext, actualCiphertext);
+            Assert.Equal(tag, actualTag);
+            Assert.Equal(ciphertext, cipher.Encrypt(iv, message, actualTag, associatedData));
+            return;
+        }
+
+        Assert.IsType<AuthenticationTagMismatchException>(exception);
+        Assert.Equal(new byte[plaintext.Length], plaintext);
+    }
+
     [Theory(DisplayName = "AesCbcHmacSha2.Decrypt should throw AuthenticationTagMismatchException when any input is modified")]
     [InlineData(32, "iv")]
     [InlineData(32, "ciphertext")]
@@ -101,7 +149,7 @@ public sealed class AesCbcHmacSha2Tests
     {
         // Given
         using AesCbcHmacSha2 cipher = new(Salt.CreateNonZero(keyLength).AsReadOnlySpan());
-        byte[] iv = Salt.CreateNonZero(AesCbcHmacSha2.IvLength).AsReadOnlySpan().ToArray();
+        byte[] iv = Salt.CreateNonZero(AesCbcHmacSha2.IvByteSizes.MaxSize).AsReadOnlySpan().ToArray();
         byte[] associatedData = Salt.CreateNonZero(40).AsReadOnlySpan().ToArray();
         byte[] tag = new byte[cipher.TagSizeInBytes];
         byte[] ciphertext = cipher.Encrypt(iv, Salt.CreateNonZero(100).AsReadOnlySpan(), tag, associatedData);
@@ -130,7 +178,7 @@ public sealed class AesCbcHmacSha2Tests
     {
         // Given
         using AesCbcHmacSha2 cipher = new(Salt.CreateNonZero(64).AsReadOnlySpan());
-        byte[] iv = Salt.CreateNonZero(AesCbcHmacSha2.IvLength).AsReadOnlySpan().ToArray();
+        byte[] iv = Salt.CreateNonZero(AesCbcHmacSha2.IvByteSizes.MaxSize).AsReadOnlySpan().ToArray();
         byte[] tag = new byte[cipher.TagSizeInBytes];
         byte[] ciphertext = cipher.Encrypt(iv, new byte[16], tag);
 
@@ -155,7 +203,7 @@ public sealed class AesCbcHmacSha2Tests
     {
         // Given
         using AesCbcHmacSha2 cipher = new(Salt.CreateNonZero(64).AsReadOnlySpan());
-        byte[] iv = Salt.CreateNonZero(AesCbcHmacSha2.IvLength).AsReadOnlySpan().ToArray();
+        byte[] iv = Salt.CreateNonZero(AesCbcHmacSha2.IvByteSizes.MaxSize).AsReadOnlySpan().ToArray();
         byte[] plaintext = length == 0 ? [] : Salt.CreateNonZero(length).AsReadOnlySpan().ToArray();
         byte[] tag = new byte[cipher.TagSizeInBytes];
 
@@ -207,7 +255,7 @@ public sealed class AesCbcHmacSha2Tests
         Assert.Throws<ObjectDisposedException>(() => cipher.Encrypt(new byte[16], [1, 2, 3], new byte[16]));
     }
 
-    [Theory(DisplayName = "AesCbcHmacSha2 should report its key and tag sizes, as AesGcm does")]
+    [Theory(DisplayName = "AesCbcHmacSha2 should report its key, IV and tag sizes, as AesGcm does")]
     [InlineData(32, 16)]
     [InlineData(48, 24)]
     [InlineData(64, 32)]
@@ -229,6 +277,12 @@ public sealed class AesCbcHmacSha2Tests
         Assert.Equal(16, AesCbcHmacSha2.TagByteSizes.MinSize);
         Assert.Equal(32, AesCbcHmacSha2.TagByteSizes.MaxSize);
         Assert.Equal(8, AesCbcHmacSha2.TagByteSizes.SkipSize);
+        Assert.Equal(32, AesCbcHmacSha2.KeyByteSizes.MinSize);
+        Assert.Equal(64, AesCbcHmacSha2.KeyByteSizes.MaxSize);
+        Assert.Equal(16, AesCbcHmacSha2.KeyByteSizes.SkipSize);
+        Assert.Equal(16, AesCbcHmacSha2.IvByteSizes.MinSize);
+        Assert.Equal(16, AesCbcHmacSha2.IvByteSizes.MaxSize);
+        Assert.Equal(0, AesCbcHmacSha2.IvByteSizes.SkipSize);
     }
 
     [Fact(DisplayName = "AesCbcHmacSha2 should throw ArgumentNullException for a null key")]

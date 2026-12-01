@@ -23,13 +23,13 @@ public sealed partial class Ecies
     /// Decrypts the specified ciphertext with the current private key.
     /// </summary>
     /// <param name="data">The ciphertext.</param>
-    /// <param name="scheme">The ECIES variant it was encrypted with.</param>
+    /// <param name="scheme">The SEC 1 options it was encrypted with.</param>
     /// <returns>Returns the plaintext.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> or <paramref name="scheme"/> is
     /// <see langword="null"/>.</exception>
     /// <exception cref="AuthenticationTagMismatchException">Thrown when the ciphertext fails authentication.</exception>
     /// <exception cref="CryptographicException">
-    /// Thrown when only a public key is held, the variant does not support the key's curve, or the ciphertext is malformed.
+    /// Thrown when only a public key is held, or the ciphertext is malformed.
     /// </exception>
     public byte[] Decrypt(byte[] data, EciesScheme scheme)
     {
@@ -41,15 +41,14 @@ public sealed partial class Ecies
     /// Decrypts the specified ciphertext with the current private key and the specified shared information.
     /// </summary>
     /// <param name="data">The ciphertext.</param>
-    /// <param name="scheme">The ECIES variant it was encrypted with.</param>
+    /// <param name="scheme">The SEC 1 options it was encrypted with.</param>
     /// <param name="sharedInfo1">The SharedInfo1 it was encrypted with, or empty for none.</param>
     /// <param name="sharedInfo2">The SharedInfo2 it was encrypted with, or empty for none.</param>
     /// <returns>Returns the plaintext.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when shared information is given to a variant that takes none.</exception>
     /// <exception cref="AuthenticationTagMismatchException">Thrown when the ciphertext fails authentication.</exception>
     /// <exception cref="CryptographicException">
-    /// Thrown when only a public key is held, the variant does not support the key's curve, or the ciphertext is malformed.
+    /// Thrown when only a public key is held, or the ciphertext is malformed.
     /// </exception>
     public byte[] Decrypt(
         ReadOnlySpan<byte> data,
@@ -76,16 +75,15 @@ public sealed partial class Ecies
     /// </summary>
     /// <param name="data">The ciphertext.</param>
     /// <param name="destination">The buffer that receives the plaintext.</param>
-    /// <param name="scheme">The ECIES variant it was encrypted with.</param>
+    /// <param name="scheme">The SEC 1 options it was encrypted with.</param>
     /// <param name="sharedInfo1">The SharedInfo1 it was encrypted with, or empty for none.</param>
     /// <param name="sharedInfo2">The SharedInfo2 it was encrypted with, or empty for none.</param>
     /// <returns>Returns the number of bytes written to <paramref name="destination"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="destination"/> is too small, or shared information is given to a
-    /// variant that takes none.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="destination"/> is too small.</exception>
     /// <exception cref="AuthenticationTagMismatchException">Thrown when the ciphertext fails authentication.</exception>
     /// <exception cref="CryptographicException">
-    /// Thrown when only a public key is held, the variant does not support the key's curve, or the ciphertext is malformed.
+    /// Thrown when only a public key is held, or the ciphertext is malformed.
     /// </exception>
     public int Decrypt(
         ReadOnlySpan<byte> data,
@@ -105,13 +103,13 @@ public sealed partial class Ecies
     /// </summary>
     /// <param name="data">The ciphertext.</param>
     /// <param name="destination">The buffer that receives the plaintext.</param>
-    /// <param name="scheme">The ECIES variant it was encrypted with.</param>
+    /// <param name="scheme">The SEC 1 options it was encrypted with.</param>
     /// <param name="bytesWritten">When this method returns, contains the number of bytes written to <paramref name="destination"/>.</param>
     /// <returns>Returns <see langword="true"/> if <paramref name="destination"/> was large enough; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
     /// <exception cref="AuthenticationTagMismatchException">Thrown when the ciphertext fails authentication.</exception>
     /// <exception cref="CryptographicException">
-    /// Thrown when only a public key is held, the variant does not support the key's curve, or the ciphertext is malformed.
+    /// Thrown when only a public key is held, or the ciphertext is malformed.
     /// </exception>
     public bool TryDecrypt(ReadOnlySpan<byte> data, Span<byte> destination, EciesScheme scheme, out int bytesWritten) =>
         TryDecrypt(data, destination, scheme, default, default, out bytesWritten);
@@ -122,16 +120,15 @@ public sealed partial class Ecies
     /// </summary>
     /// <param name="data">The ciphertext.</param>
     /// <param name="destination">The buffer that receives the plaintext.</param>
-    /// <param name="scheme">The ECIES variant it was encrypted with.</param>
+    /// <param name="scheme">The SEC 1 options it was encrypted with.</param>
     /// <param name="sharedInfo1">The SharedInfo1 it was encrypted with, or empty for none.</param>
     /// <param name="sharedInfo2">The SharedInfo2 it was encrypted with, or empty for none.</param>
     /// <param name="bytesWritten">When this method returns, contains the number of bytes written to <paramref name="destination"/>.</param>
     /// <returns>Returns <see langword="true"/> if <paramref name="destination"/> was large enough; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when shared information is given to a variant that takes none.</exception>
     /// <exception cref="AuthenticationTagMismatchException">Thrown when the ciphertext fails authentication.</exception>
     /// <exception cref="CryptographicException">
-    /// Thrown when only a public key is held, the variant does not support the key's curve, or the ciphertext is malformed.
+    /// Thrown when only a public key is held, or the ciphertext is malformed.
     /// </exception>
     public bool TryDecrypt(
         ReadOnlySpan<byte> data,
@@ -160,10 +157,10 @@ public sealed partial class Ecies
 
     /// <summary>
     /// Decrypts the specified ciphertext: reads the ephemeral public key R, derives the shared secret Z with the current private key, and
-    /// then has the variant's family verify and decrypt.
+    /// then verifies and decrypts as SEC 1 specifies.
     /// </summary>
     /// <param name="data">The ciphertext.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <param name="sharedInfo1">SharedInfo1, or empty.</param>
     /// <param name="sharedInfo2">SharedInfo2, or empty.</param>
     /// <param name="length">When this method returns, contains the length of the plaintext at the start of the returned buffer.</param>
@@ -175,16 +172,15 @@ public sealed partial class Ecies
         ReadOnlySpan<byte> sharedInfo2,
         out int length)
     {
-        RequireSupported(scheme);
-        scheme.Kind.RequireSharedInfo(sharedInfo1, sharedInfo2);
+        RequireUsable(scheme);
 
         if (!hasPrivateKey)
             throw new CryptographicException("Object contains only the public half of a key pair. A private key must also be provided.");
 
-        int pointLength = GetEncodedPointLength(data, scheme);
-        int tagLength = scheme.Kind.GetTagLength(scheme);
+        int pointLength = GetEncodedPointLength(data);
+        int tagLength = EciesScheme.GetHashLength(scheme.HashAlgorithm);
 
-        if (data.Length < pointLength + scheme.Kind.MinimumEncryptedLength + tagLength)
+        if (data.Length < pointLength + BlockLength + tagLength)
             throw new CryptographicException("The ciphertext is too short.");
 
         ReadOnlySpan<byte> point = data[..pointLength];
@@ -192,8 +188,8 @@ public sealed partial class Ecies
 
         try
         {
-            return scheme.Kind.Decrypt(
-                scheme, point, sharedSecret, data[pointLength..^tagLength], data[^tagLength..], sharedInfo1, sharedInfo2, out length);
+            return DecryptSec1(
+                scheme, sharedSecret, data[pointLength..^tagLength], data[^tagLength..], sharedInfo1, sharedInfo2, out length);
         }
         finally
         {
@@ -205,20 +201,17 @@ public sealed partial class Ecies
     /// Gets the length of the encoded ephemeral public key at the start of the specified ciphertext, from its first byte.
     /// </summary>
     /// <param name="data">The ciphertext.</param>
-    /// <param name="scheme">The ECIES variant.</param>
     /// <returns>Returns the length of the encoded point.</returns>
     /// <exception cref="CryptographicException">
-    /// Thrown when the ciphertext is empty, or does not start with an uncompressed point, or a compressed point where the variant allows
-    /// one. SEC 1 and Bouncy Castle allow the sender to compress R; Apple and go-ethereum do not.
+    /// Thrown when the ciphertext is empty, or does not start with an uncompressed or compressed point; SEC 1 v2 §5.1.3 allows the sender to
+    /// compress R.
     /// </exception>
-    private int GetEncodedPointLength(ReadOnlySpan<byte> data, EciesScheme scheme)
+    private int GetEncodedPointLength(ReadOnlySpan<byte> data)
     {
-        bool allowsCompressed = scheme.Kind.AllowsCompressedPoint;
-
         return data.IsEmpty ? throw new CryptographicException("The ciphertext is empty.") : data[0] switch
         {
             0x04 => 1 + (2 * fieldLength),
-            0x02 or 0x03 when allowsCompressed => 1 + fieldLength,
+            0x02 or 0x03 => 1 + fieldLength,
             _ => throw new CryptographicException("The ciphertext does not start with a valid ephemeral public key.")
         };
     }
@@ -235,10 +228,10 @@ public sealed partial class Ecies
     {
         ECParameters parameters = new() { Curve = curve, Q = DecodePoint(point) };
 
-        if (curveOid != Secp256k1.CurveOid && !NistCurvePoint.IsOnCurve(parameters))
+        if (!NistCurvePoint.IsOnCurve(parameters))
             throw new CryptographicException("The ephemeral public key is not a point on the curve.");
 
-        using ECDiffieHellman sender = CreateKeyAgreement(curveOid);
+        using ECDiffieHellman sender = ECDiffieHellman.Create();
 
         try
         {
@@ -269,21 +262,8 @@ public sealed partial class Ecies
         if (isUncompressed)
             return new ECPoint { X = encoded.Slice(1, fieldLength).ToArray(), Y = encoded.Slice(1 + fieldLength, fieldLength).ToArray() };
 
-        if (curveOid != Secp256k1.CurveOid)
-        {
-            return NistCurvePoint.TryDecompress(curveOid, encoded, out ECPoint point)
-                ? point
-                : throw new CryptographicException("The ephemeral public key is not a point on the curve.");
-        }
-
-        if (!Secp256k1Point.TryDecode(encoded, out Secp256k1Point decoded))
-            throw new CryptographicException("The ephemeral public key is not a point on the curve.");
-
-        byte[] x = new byte[fieldLength];
-        byte[] y = new byte[fieldLength];
-        decoded.GetAffineX().WriteBytes(x);
-        decoded.GetAffineY().WriteBytes(y);
-
-        return new ECPoint { X = x, Y = y };
+        return NistCurvePoint.TryDecompress(curveOid, encoded, out ECPoint point)
+            ? point
+            : throw new CryptographicException("The ephemeral public key is not a point on the curve.");
     }
 }

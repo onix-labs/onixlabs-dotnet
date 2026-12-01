@@ -22,15 +22,9 @@ namespace OnixLabs.Security.Cryptography;
 /// Values are stored fully reduced, in [0, p), as four 64-bit limbs in little-endian order.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Addition, subtraction, multiplication, squaring and <see cref="ConditionalSelect"/> run in constant time: they take the same steps
-/// whatever the values, so <see cref="Secp256k1ProjectivePoint"/> can use them with a secret scalar for key agreement.
-/// </para>
-/// <para>
-/// The other members are for public values only. <see cref="Equals(Secp256k1FieldElement)"/> returns at the first difference,
-/// <see cref="TryFromBytes"/> and <see cref="TrySquareRoot"/> return early on invalid input, and <see cref="Power"/> branches on the bits
-/// of its exponent, which is safe for <see cref="Invert"/> only because that exponent is the public constant p - 2.
-/// </para>
+/// Why: secp256k1 is only used here to verify signatures, so every value this type handles is public, and its operations are not constant
+/// time; <see cref="Equals(Secp256k1FieldElement)"/>, for example, returns at the first difference. It must not be used with secret values,
+/// such as for signing.
 /// </remarks>
 internal readonly struct Secp256k1FieldElement : IEquatable<Secp256k1FieldElement>
 {
@@ -144,11 +138,11 @@ internal readonly struct Secp256k1FieldElement : IEquatable<Secp256k1FieldElemen
         ulong r2 = SubtractWithBorrow(left.l2, right.l2, ref borrow);
         ulong r3 = SubtractWithBorrow(left.l3, right.l3, ref borrow);
 
-        // Why: a borrow means the true result is r - 2^256; adding p is the same as subtracting 2^256 - p, the reduction constant. The
-        // correction is masked rather than branched on, so that the time taken does not depend on the values.
-        ulong correction = ReductionConstant & (0UL - borrow);
+        if (borrow == 0) return new Secp256k1FieldElement(r0, r1, r2, r3);
+
+        // Why: a borrow means the true result is r - 2^256; adding p is the same as subtracting 2^256 - p, the reduction constant.
         borrow = 0;
-        r0 = SubtractWithBorrow(r0, correction, ref borrow);
+        r0 = SubtractWithBorrow(r0, ReductionConstant, ref borrow);
         r1 = SubtractWithBorrow(r1, 0, ref borrow);
         r2 = SubtractWithBorrow(r2, 0, ref borrow);
         r3 = SubtractWithBorrow(r3, 0, ref borrow);
@@ -212,26 +206,7 @@ internal readonly struct Secp256k1FieldElement : IEquatable<Secp256k1FieldElemen
     public static Secp256k1FieldElement Square(in Secp256k1FieldElement value) => value * value;
 
     /// <summary>
-    /// Selects one of two field elements, in constant time.
-    /// </summary>
-    /// <param name="whenZero">The field element to return when <paramref name="bit"/> is zero.</param>
-    /// <param name="whenOne">The field element to return when <paramref name="bit"/> is one.</param>
-    /// <param name="bit">The selector, which must be zero or one.</param>
-    /// <returns>Returns <paramref name="whenOne"/> if <paramref name="bit"/> is one; otherwise, <paramref name="whenZero"/>.</returns>
-    public static Secp256k1FieldElement ConditionalSelect(in Secp256k1FieldElement whenZero, in Secp256k1FieldElement whenOne, ulong bit)
-    {
-        ulong mask = 0UL - bit;
-
-        return new Secp256k1FieldElement(
-            Select(whenZero.l0, whenOne.l0, mask),
-            Select(whenZero.l1, whenOne.l1, mask),
-            Select(whenZero.l2, whenOne.l2, mask),
-            Select(whenZero.l3, whenOne.l3, mask));
-    }
-
-    /// <summary>
-    /// Computes the specified field element raised to the specified power, by square-and-multiply. It branches on the bits of the exponent,
-    /// which must therefore be public.
+    /// Computes the specified field element raised to the specified power, by square-and-multiply. Not constant time.
     /// </summary>
     /// <param name="value">The base field element.</param>
     /// <param name="exponent">The 256-bit exponent, as 32 big-endian bytes.</param>
@@ -334,7 +309,7 @@ internal readonly struct Secp256k1FieldElement : IEquatable<Secp256k1FieldElemen
     public override int GetHashCode() => HashCode.Combine(l0, l1, l2, l3);
 
     /// <summary>
-    /// Reduces a value of up to 320 bits, given as four limbs and a small top limb, to its representative in [0, p), in constant time.
+    /// Reduces a value of up to 320 bits, given as four limbs and a small top limb, to its representative in [0, p).
     /// </summary>
     /// <param name="r0">The least significant limb.</param>
     /// <param name="r1">The second limb.</param>
@@ -342,58 +317,31 @@ internal readonly struct Secp256k1FieldElement : IEquatable<Secp256k1FieldElemen
     /// <param name="r3">The fourth limb.</param>
     /// <param name="top">The limb above the fourth, which must be less than 2^34.</param>
     /// <returns>Returns the reduced field element.</returns>
-    /// <remarks>
-    /// Why: the first fold adds less than 2^67 to a value below 2^256, so it leaves a top limb of at most one, and then only when the low
-    /// limbs are below 2^67; the second fold therefore cannot carry. Folding exactly twice, and then subtracting p under a mask, takes the
-    /// same steps for every value.
-    /// </remarks>
     private static Secp256k1FieldElement Reduce(ulong r0, ulong r1, ulong r2, ulong r3, ulong top)
     {
-        Fold(ref r0, ref r1, ref r2, ref r3, ref top);
-        Fold(ref r0, ref r1, ref r2, ref r3, ref top);
+        while (top != 0)
+        {
+            ulong carry = 0;
+            UInt128 term = ((UInt128)top * ReductionConstant) + r0;
+            r0 = (ulong)term;
+            carry = (ulong)(term >> 64);
+            r1 = AddWithCarry(r1, 0, ref carry);
+            r2 = AddWithCarry(r2, 0, ref carry);
+            r3 = AddWithCarry(r3, 0, ref carry);
+            top = carry;
+        }
 
-        // Why: r + (2^256 - p) carries out of 256 bits exactly when r >= p, and its low 256 bits are then r - p.
-        ulong carry = 0;
-        ulong s0 = AddWithCarry(r0, ReductionConstant, ref carry);
-        ulong s1 = AddWithCarry(r1, 0, ref carry);
-        ulong s2 = AddWithCarry(r2, 0, ref carry);
-        ulong s3 = AddWithCarry(r3, 0, ref carry);
-        ulong mask = 0UL - carry;
+        if (IsAtLeastPrime(r0, r1, r2, r3))
+        {
+            ulong carry = 0;
+            r0 = AddWithCarry(r0, ReductionConstant, ref carry);
+            r1 = AddWithCarry(r1, 0, ref carry);
+            r2 = AddWithCarry(r2, 0, ref carry);
+            r3 = AddWithCarry(r3, 0, ref carry);
+        }
 
-        return new Secp256k1FieldElement(
-            Select(r0, s0, mask),
-            Select(r1, s1, mask),
-            Select(r2, s2, mask),
-            Select(r3, s3, mask));
+        return new Secp256k1FieldElement(r0, r1, r2, r3);
     }
-
-    /// <summary>
-    /// Folds the top limb into the four lower limbs, using 2^256 ≡ 2^256 - p (mod p).
-    /// </summary>
-    /// <param name="r0">The least significant limb.</param>
-    /// <param name="r1">The second limb.</param>
-    /// <param name="r2">The third limb.</param>
-    /// <param name="r3">The fourth limb.</param>
-    /// <param name="top">The limb above the fourth, which must be less than 2^34, and which receives the carry out of the fourth.</param>
-    private static void Fold(ref ulong r0, ref ulong r1, ref ulong r2, ref ulong r3, ref ulong top)
-    {
-        UInt128 term = ((UInt128)top * ReductionConstant) + r0;
-        ulong carry = (ulong)(term >> 64);
-        r0 = (ulong)term;
-        r1 = AddWithCarry(r1, 0, ref carry);
-        r2 = AddWithCarry(r2, 0, ref carry);
-        r3 = AddWithCarry(r3, 0, ref carry);
-        top = carry;
-    }
-
-    /// <summary>
-    /// Selects one of two limbs under a mask, without branching.
-    /// </summary>
-    /// <param name="whenClear">The limb to return when <paramref name="mask"/> is zero.</param>
-    /// <param name="whenSet">The limb to return when <paramref name="mask"/> is all ones.</param>
-    /// <param name="mask">Zero, or all ones.</param>
-    /// <returns>Returns <paramref name="whenSet"/> if <paramref name="mask"/> is all ones; otherwise, <paramref name="whenClear"/>.</returns>
-    private static ulong Select(ulong whenClear, ulong whenSet, ulong mask) => whenClear ^ ((whenClear ^ whenSet) & mask);
 
     /// <summary>
     /// Determines whether the 256-bit value with the specified limbs is at least p.
@@ -421,7 +369,6 @@ internal readonly struct Secp256k1FieldElement : IEquatable<Secp256k1FieldElemen
     {
         ulong high = Math.BigMul(left, right, out low);
 
-        // Why: each comparison yields the carry as zero or one, which RyuJIT computes with a flag-setting instruction rather than a branch.
         low += first;
         high += low < first ? 1UL : 0UL;
         low += second;

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Encrypts with the library, using fixed ephemeral keys, so that the oracles can check the library's ciphertexts. See ../README.md.
+// Encrypts with the library, using fixed ephemeral keys, so that the oracle can check the library's ciphertexts. See ../README.md.
 //
 //   dotnet run --project Candidates.csproj -- <output directory>
 //
@@ -29,39 +29,14 @@ List<Dictionary<string, object>> candidates = [];
 
 (string Name, ECCurve Curve)[] allCurves =
 [
-    ("P-256", ECCurve.NamedCurves.nistP256), ("P-384", ECCurve.NamedCurves.nistP384), ("P-521", ECCurve.NamedCurves.nistP521),
-    ("secp256k1", ECCurve.CreateFromValue("1.3.132.0.10"))
+    ("P-256", ECCurve.NamedCurves.nistP256), ("P-384", ECCurve.NamedCurves.nistP384), ("P-521", ECCurve.NamedCurves.nistP521)
 ];
 
 (int Length, string SharedInfo1, string SharedInfo2)[] cases = [(0, "", ""), (1, "", ""), (17, "", ""), (100, "a1", "b2c3")];
 
 foreach ((string name, ECCurve curve) in allCurves)
-{
-    foreach ((string hash, int bits) in (ReadOnlySpan<(string, int)>)[("SHA1", 128), ("SHA256", 128), ("SHA256", 256), ("SHA384", 192), ("SHA512", 256)])
-        Add(name, curve, $"sec1:{hash}:{bits}", EciesScheme.CreateSec1(new HashAlgorithmName(hash), bits), cases);
-
-    foreach ((string hash, int bits, int macBits) in (ReadOnlySpan<(string, int, int)>)[("SHA1", 128, 128), ("SHA256", 128, 128), ("SHA256", 256, 256), ("SHA384", 128, 128), ("SHA512", 256, 512)])
-    {
-        byte[] iv = RandomNumberGenerator.GetBytes(16);
-        Add(name, curve, $"bouncycastle:{hash}:{bits}:{macBits}:{Convert.ToHexStringLower(iv)}",
-            EciesScheme.CreateBouncyCastle(new HashAlgorithmName(hash), iv, bits, macBits), cases);
-    }
-
-    if (name != "secp256k1")
-    {
-        foreach (string hash in (string[])["SHA1", "SHA256", "SHA384", "SHA512"])
-        foreach (bool variable in (bool[])[false, true])
-        {
-            if (variable && hash == "SHA1") continue;
-            Add(name, curve, $"apple:{hash}:{(variable ? "variable" : "zero")}", EciesScheme.CreateApple(new HashAlgorithmName(hash), variable),
-                [(0, "", ""), (33, "", "")]);
-        }
-    }
-    else
-    {
-        Add(name, curve, "ethereum", EciesScheme.Ethereum, [(0, "", ""), (1, "", ""), (16, "", ""), (100, "", ""), (40, "a1", ""), (41, "", "b2"), (42, "c3", "d4e5")]);
-    }
-}
+foreach ((string hash, int bits) in (ReadOnlySpan<(string, int)>)[("SHA1", 128), ("SHA256", 128), ("SHA256", 256), ("SHA384", 192), ("SHA512", 256)])
+    Add(name, curve, $"sec1:{hash}:{bits}", EciesScheme.CreateSec1(new HashAlgorithmName(hash), bits), cases);
 
 File.WriteAllText(Path.Combine(directory, "candidates.json"), JsonSerializer.Serialize(candidates, new JsonSerializerOptions { WriteIndented = true }));
 File.WriteAllLines(Path.Combine(directory, "candidates.txt"), candidates.Select(candidate => string.Join(' ',
@@ -80,9 +55,8 @@ void Add(string curveName, ECCurve curve, string descriptor, EciesScheme scheme,
         using Ecies ephemeral = Ecies.Create(curve);
         ECParameters ephemeralKey = ephemeral.ExportParameters(true);
         byte[] message = RandomNumberGenerator.GetBytes(length);
-        byte[] iv = descriptor == "ethereum" ? RandomNumberGenerator.GetBytes(16) : [];
         byte[] ciphertext = EncryptWith(recipient, message, scheme, Convert.FromHexString(sharedInfo1), Convert.FromHexString(sharedInfo2),
-            ephemeralKey, iv);
+            ephemeralKey);
 
         candidates.Add(new Dictionary<string, object>
         {
@@ -92,7 +66,7 @@ void Add(string curveName, ECCurve curve, string descriptor, EciesScheme scheme,
             ["scheme"] = descriptor,
             ["recipient"] = Encode(recipient.ExportParameters(true)),
             ["ephemeral"] = Encode(ephemeralKey),
-            ["iv"] = Convert.ToHexStringLower(iv),
+            ["iv"] = "",
             ["sharedInfo1"] = sharedInfo1,
             ["sharedInfo2"] = sharedInfo2,
             ["msg"] = Convert.ToHexStringLower(message),
@@ -110,5 +84,4 @@ static extern byte[] EncryptWith(
     EciesScheme scheme,
     ReadOnlySpan<byte> sharedInfo1,
     ReadOnlySpan<byte> sharedInfo2,
-    ECParameters ephemeralKey,
-    ReadOnlySpan<byte> iv);
+    ECParameters ephemeralKey);

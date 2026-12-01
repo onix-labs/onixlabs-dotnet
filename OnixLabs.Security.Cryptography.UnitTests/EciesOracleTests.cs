@@ -19,68 +19,35 @@ using OnixLabs.Security.Cryptography.UnitTests.Data;
 namespace OnixLabs.Security.Cryptography.UnitTests;
 
 /// <summary>
-/// Checks <see cref="Ecies"/> against independent implementations of each variant, through the vectors that the oracle programs in
+/// Checks <see cref="Ecies"/> against an independent implementation, through the vectors that the oracle programs in
 /// <c>OnixLabs.Security.Cryptography.UnitTests.Data/Ecies/Oracles</c> generated.
 /// </summary>
 public sealed class EciesOracleTests
 {
     /// <summary>
-    /// The secp256k1 implementations to run every secp256k1 vector through.
+    /// Verifies one vector: decrypts the ciphertext to the message and, for an <c>encrypt</c> vector, reproduces the ciphertext from the
+    /// fixed ephemeral key.
     /// </summary>
-    private static readonly bool[] Secp256k1Implementations = Secp256k1DiffieHellman.IsPlatformSupported ? [false, true] : [false];
-
-    [Theory(DisplayName = "Ecies must interoperate with Apple's Security framework")]
-    [EciesVectorData("apple")]
-    public void EciesMustInteroperateWithApple(
-        int id, string direction, string curve, string scheme, byte[] recipient, byte[] ephemeral, byte[] iv, byte[] sharedInfo1,
-        byte[] sharedInfo2, byte[] message, byte[] ciphertext) =>
-        Verify(id, direction, curve, scheme, recipient, ephemeral, iv, sharedInfo1, sharedInfo2, message, ciphertext);
-
     [Theory(DisplayName = "Ecies must interoperate with SEC 1 as Bouncy Castle for .NET implements it")]
     [EciesVectorData("sec1")]
     public void EciesMustInteroperateWithSec1(
         int id, string direction, string curve, string scheme, byte[] recipient, byte[] ephemeral, byte[] iv, byte[] sharedInfo1,
-        byte[] sharedInfo2, byte[] message, byte[] ciphertext) =>
-        Verify(id, direction, curve, scheme, recipient, ephemeral, iv, sharedInfo1, sharedInfo2, message, ciphertext);
-
-    [Theory(DisplayName = "Ecies must interoperate with Bouncy Castle's Java provider")]
-    [EciesVectorData("bouncycastle")]
-    public void EciesMustInteroperateWithBouncyCastle(
-        int id, string direction, string curve, string scheme, byte[] recipient, byte[] ephemeral, byte[] iv, byte[] sharedInfo1,
-        byte[] sharedInfo2, byte[] message, byte[] ciphertext) =>
-        Verify(id, direction, curve, scheme, recipient, ephemeral, iv, sharedInfo1, sharedInfo2, message, ciphertext);
-
-    [Theory(DisplayName = "Ecies must interoperate with go-ethereum")]
-    [EciesVectorData("ethereum")]
-    public void EciesMustInteroperateWithEthereum(
-        int id, string direction, string curve, string scheme, byte[] recipient, byte[] ephemeral, byte[] iv, byte[] sharedInfo1,
-        byte[] sharedInfo2, byte[] message, byte[] ciphertext) =>
-        Verify(id, direction, curve, scheme, recipient, ephemeral, iv, sharedInfo1, sharedInfo2, message, ciphertext);
-
-    /// <summary>
-    /// Verifies one vector: decrypts the ciphertext to the message and, for an <c>encrypt</c> vector, reproduces the ciphertext from the
-    /// fixed ephemeral key.
-    /// </summary>
-    private static void Verify(
-        int id, string direction, string curve, string scheme, byte[] recipient, byte[] ephemeral, byte[] iv, byte[] sharedInfo1,
         byte[] sharedInfo2, byte[] message, byte[] ciphertext)
     {
-        _ = id;
+        // Given
+        _ = (id, iv);
         EciesScheme eciesScheme = ParseScheme(scheme);
+        using Ecies ecies = Ecies.Create(ToParameters(curve, recipient));
 
-        foreach (bool usePlatform in curve == "secp256k1" ? Secp256k1Implementations : [true])
-        {
-            using Ecies ecies = Ecies.Create(ToParameters(curve, recipient), usePlatform);
+        // Then
+        Assert.Equal(message, ecies.Decrypt(ciphertext, eciesScheme, sharedInfo1, sharedInfo2));
 
-            Assert.Equal(message, ecies.Decrypt(ciphertext, eciesScheme, sharedInfo1, sharedInfo2));
-
-            if (direction == "encrypt")
-                Assert.Equal(ciphertext, ecies.Encrypt(message, eciesScheme, sharedInfo1, sharedInfo2, ToParameters(curve, ephemeral), iv));
-        }
+        if (direction == "encrypt")
+            Assert.Equal(ciphertext, ecies.Encrypt(message, eciesScheme, sharedInfo1, sharedInfo2, ToParameters(curve, ephemeral)));
     }
 
     /// <summary>
-    /// Parses a scheme descriptor, as the fixture README defines it.
+    /// Parses a scheme descriptor, <c>sec1:&lt;hash&gt;:&lt;key bits&gt;</c>, as the fixture README defines it.
     /// </summary>
     /// <param name="descriptor">The scheme descriptor.</param>
     /// <returns>Returns the scheme.</returns>
@@ -88,15 +55,9 @@ public sealed class EciesOracleTests
     {
         string[] parts = descriptor.Split(':');
 
-        return parts[0] switch
-        {
-            "sec1" => EciesScheme.CreateSec1(new HashAlgorithmName(parts[1]), int.Parse(parts[2])),
-            "bouncycastle" => EciesScheme.CreateBouncyCastle(
-                new HashAlgorithmName(parts[1]), Convert.FromHexString(parts[4]), int.Parse(parts[2]), int.Parse(parts[3])),
-            "apple" => EciesScheme.CreateApple(new HashAlgorithmName(parts[1]), parts[2] == "variable"),
-            "ethereum" => EciesScheme.Ethereum,
-            _ => throw new ArgumentException($"Unknown scheme descriptor: {descriptor}", nameof(descriptor))
-        };
+        return parts[0] == "sec1"
+            ? EciesScheme.CreateSec1(new HashAlgorithmName(parts[1]), int.Parse(parts[2]))
+            : throw new ArgumentException($"Unknown scheme descriptor: {descriptor}", nameof(descriptor));
     }
 
     /// <summary>
@@ -113,10 +74,9 @@ public sealed class EciesOracleTests
         {
             Curve = curve switch
             {
-                "P-256" => ECCurve.NamedCurves.nistP256,
                 "P-384" => ECCurve.NamedCurves.nistP384,
                 "P-521" => ECCurve.NamedCurves.nistP521,
-                _ => ECCurve.CreateFromValue("1.3.132.0.10")
+                _ => ECCurve.NamedCurves.nistP256
             },
             Q = new ECPoint { X = key[1..(1 + length)], Y = key[(1 + length)..(1 + (2 * length))] },
             D = key[(1 + (2 * length))..]

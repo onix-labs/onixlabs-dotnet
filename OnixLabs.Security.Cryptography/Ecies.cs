@@ -18,14 +18,14 @@ using System.Security.Cryptography;
 namespace OnixLabs.Security.Cryptography;
 
 /// <summary>
-/// Represents ECIES, the Elliptic Curve Integrated Encryption Scheme: public-key encryption with an elliptic curve key, in the variants
-/// that <see cref="EciesScheme"/> describes.
+/// Represents ECIES, the Elliptic Curve Integrated Encryption Scheme of SEC 1 v2 §5.1: public-key encryption with an elliptic curve key,
+/// with the options that <see cref="EciesScheme"/> describes.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The class is used as <see cref="RSA"/> is: an instance holds a key, <c>Encrypt</c> encrypts to its public key, and <c>Decrypt</c>
-/// decrypts with its private key, each with an <see cref="EciesScheme"/> that chooses the variant, as <see cref="RSAEncryptionPadding"/>
-/// chooses RSA's padding. Every encryption generates a fresh ephemeral key pair, so encrypting the same message twice gives different
+/// decrypts with its private key, each with an <see cref="EciesScheme"/> that chooses the SEC 1 options, as
+/// <see cref="RSAEncryptionPadding"/> chooses RSA's padding. Every encryption generates a fresh ephemeral key pair, so encrypting the same message twice gives different
 /// ciphertexts.
 /// </para>
 /// <para>
@@ -33,9 +33,7 @@ namespace OnixLabs.Security.Cryptography;
 /// exported in the same ways: <see cref="ECParameters"/>, PKCS #8, encrypted PKCS #8, SubjectPublicKeyInfo, ECPrivateKey and PEM.
 /// </para>
 /// <para>
-/// The named curves P-256, P-384, P-521 and secp256k1 are supported. The NIST curves use the platform's <see cref="ECDiffieHellman"/>.
-/// secp256k1 uses the platform's where it supports that curve, and otherwise the library's own constant-time code, so it works on every
-/// platform, including macOS.
+/// The named curves P-256, P-384 and P-521 are supported, through the platform's <see cref="ECDiffieHellman"/>.
 /// </para>
 /// <para>
 /// Like <see cref="RSA"/>, an instance is not thread-safe.
@@ -57,11 +55,6 @@ public sealed partial class Ecies : ECAlgorithm
     /// The OID of the P-521 curve (secp521r1).
     /// </summary>
     private const string P521Oid = "1.3.132.0.35";
-
-    /// <summary>
-    /// A value indicating whether secp256k1 may use the platform's implementation, where it supports that curve.
-    /// </summary>
-    private readonly bool usePlatform;
 
     /// <summary>
     /// The key, held by an <see cref="ECDiffieHellman"/> on the same curve.
@@ -96,10 +89,8 @@ public sealed partial class Ecies : ECAlgorithm
     /// <summary>
     /// Initializes a new instance of the <see cref="Ecies"/> class, without a key; the factory methods generate or import one.
     /// </summary>
-    /// <param name="usePlatform">Whether secp256k1 may use the platform's implementation.</param>
-    private Ecies(bool usePlatform)
+    private Ecies()
     {
-        this.usePlatform = usePlatform;
         LegalKeySizesValue = [new KeySizes(256, 384, 128), new KeySizes(521, 521, 0)];
         key = null!;
         curveOid = null!;
@@ -149,20 +140,10 @@ public sealed partial class Ecies : ECAlgorithm
     /// <summary>
     /// Creates a new instance of the <see cref="Ecies"/> class, with a new key on the specified curve.
     /// </summary>
-    /// <param name="curve">The curve: P-256, P-384, P-521 or secp256k1, by name.</param>
+    /// <param name="curve">The curve: P-256, P-384 or P-521, by name.</param>
     /// <returns>Returns a new <see cref="Ecies"/> instance.</returns>
     /// <exception cref="CryptographicException">Thrown when the curve is not supported.</exception>
-    public static Ecies Create(ECCurve curve) => Create(curve, usePlatform: true);
-
-    /// <summary>
-    /// Creates a new instance of the <see cref="Ecies"/> class, with a new key on the specified curve, with the specified secp256k1
-    /// implementation.
-    /// </summary>
-    /// <param name="curve">The curve.</param>
-    /// <param name="usePlatform">Whether secp256k1 may use the platform's implementation.</param>
-    /// <returns>Returns a new <see cref="Ecies"/> instance.</returns>
-    /// <remarks>Why: the tests run every secp256k1 case through both implementations.</remarks>
-    internal static Ecies Create(ECCurve curve, bool usePlatform) => Initialize(new Ecies(usePlatform), ecies => ecies.GenerateKey(curve));
+    public static Ecies Create(ECCurve curve) => Initialize(new Ecies(), ecies => ecies.GenerateKey(curve));
 
     /// <summary>
     /// Creates a new instance of the <see cref="Ecies"/> class, holding the specified key.
@@ -170,24 +151,14 @@ public sealed partial class Ecies : ECAlgorithm
     /// <param name="parameters">The key: a public key, to encrypt only, or a private key, to decrypt as well.</param>
     /// <returns>Returns a new <see cref="Ecies"/> instance.</returns>
     /// <exception cref="CryptographicException">Thrown when the curve is not supported or the key is not valid.</exception>
-    public static Ecies Create(ECParameters parameters) => Create(parameters, usePlatform: true);
-
-    /// <summary>
-    /// Creates a new instance of the <see cref="Ecies"/> class, holding the specified key, with the specified secp256k1 implementation.
-    /// </summary>
-    /// <param name="parameters">The key.</param>
-    /// <param name="usePlatform">Whether secp256k1 may use the platform's implementation.</param>
-    /// <returns>Returns a new <see cref="Ecies"/> instance.</returns>
-    /// <remarks>Why: the tests run every secp256k1 case through both implementations.</remarks>
-    internal static Ecies Create(ECParameters parameters, bool usePlatform) =>
-        Initialize(new Ecies(usePlatform), ecies => ecies.ImportParameters(parameters));
+    public static Ecies Create(ECParameters parameters) => Initialize(new Ecies(), ecies => ecies.ImportParameters(parameters));
 
     /// <summary>
     /// Imports the specified key, replacing the current key.
     /// </summary>
     /// <param name="parameters">The key: a public key, to encrypt only, or a private key, to decrypt as well.</param>
     /// <exception cref="CryptographicException">
-    /// Thrown when the curve is not one of P-256, P-384, P-521 or secp256k1 by name, the public point is not on the curve, or the key is
+    /// Thrown when the curve is not one of P-256, P-384 or P-521 by name, the public point is not on the curve, or the key is
     /// otherwise not valid.
     /// </exception>
     public override void ImportParameters(ECParameters parameters)
@@ -198,10 +169,10 @@ public sealed partial class Ecies : ECAlgorithm
         ECCurve named = GetSupportedCurve(parameters.Curve, out string oid, out int length);
         parameters.Curve = named;
 
-        if (parameters.Q.X is not null && oid != Secp256k1.CurveOid && !NistCurvePoint.IsOnCurve(parameters))
+        if (parameters.Q.X is not null && !NistCurvePoint.IsOnCurve(parameters))
             throw new CryptographicException("The public key is not a point on its curve.");
 
-        ECDiffieHellman replacement = CreateKeyAgreement(oid);
+        ECDiffieHellman replacement = ECDiffieHellman.Create();
 
         try
         {
@@ -252,14 +223,14 @@ public sealed partial class Ecies : ECAlgorithm
     /// <summary>
     /// Generates a new key on the specified curve, replacing the current key.
     /// </summary>
-    /// <param name="curve">The curve: P-256, P-384, P-521 or secp256k1, by name.</param>
+    /// <param name="curve">The curve: P-256, P-384 or P-521, by name.</param>
     /// <exception cref="CryptographicException">Thrown when the curve is not supported.</exception>
     public override void GenerateKey(ECCurve curve)
     {
         ObjectDisposedException.ThrowIf(isDisposed, this);
 
         ECCurve named = GetSupportedCurve(curve, out string oid, out int length);
-        ECDiffieHellman replacement = CreateKeyAgreement(oid);
+        ECDiffieHellman replacement = ECDiffieHellman.Create();
 
         try
         {
@@ -316,7 +287,7 @@ public sealed partial class Ecies : ECAlgorithm
     /// <param name="oid">When this method returns, contains the OID of the curve.</param>
     /// <param name="length">When this method returns, contains the length in bytes of a field element.</param>
     /// <returns>Returns the named curve.</returns>
-    /// <exception cref="CryptographicException">Thrown when the curve is not one of P-256, P-384, P-521 or secp256k1 by name.</exception>
+    /// <exception cref="CryptographicException">Thrown when the curve is not one of P-256, P-384 or P-521 by name.</exception>
     private static ECCurve GetSupportedCurve(ECCurve curve, out string oid, out int length)
     {
         string? name = curve.IsNamed ? curve.Oid.Value ?? curve.Oid.FriendlyName : null;
@@ -326,20 +297,11 @@ public sealed partial class Ecies : ECAlgorithm
             P256Oid or "nistP256" or "secp256r1" or "ECDSA_P256" or "ECDH_P256" => (ECCurve.NamedCurves.nistP256, P256Oid, 32),
             P384Oid or "nistP384" or "secp384r1" or "ECDSA_P384" or "ECDH_P384" => (ECCurve.NamedCurves.nistP384, P384Oid, 48),
             P521Oid or "nistP521" or "secp521r1" or "ECDSA_P521" or "ECDH_P521" => (ECCurve.NamedCurves.nistP521, P521Oid, 66),
-            Secp256k1.CurveOid or "secp256k1" => (Secp256k1DiffieHellman.Curve, Secp256k1.CurveOid, 32),
-            _ => throw new CryptographicException("ECIES supports only the named curves P-256, P-384, P-521 and secp256k1.")
+            _ => throw new CryptographicException("ECIES supports only the named curves P-256, P-384 and P-521.")
         };
 
         return named;
     }
-
-    /// <summary>
-    /// Creates an <see cref="ECDiffieHellman"/> for the curve with the specified OID, without a key.
-    /// </summary>
-    /// <param name="oid">The OID of the curve.</param>
-    /// <returns>Returns a new <see cref="ECDiffieHellman"/>.</returns>
-    private ECDiffieHellman CreateKeyAgreement(string oid) =>
-        oid == Secp256k1.CurveOid ? new Secp256k1DiffieHellman(usePlatform) : ECDiffieHellman.Create();
 
     /// <summary>
     /// Replaces the key held.
@@ -361,22 +323,15 @@ public sealed partial class Ecies : ECAlgorithm
     }
 
     /// <summary>
-    /// Checks that the specified variant is not <see langword="null"/>, that the current instance is not disposed, and that the variant
-    /// supports the key's curve.
+    /// Checks that the specified options are not <see langword="null"/>, and that the current instance is not disposed.
     /// </summary>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the current instance has been disposed.</exception>
-    /// <exception cref="CryptographicException">
-    /// Thrown when the variant is Apple's and the curve is secp256k1, which Apple does not support, or the variant is go-ethereum's and the
-    /// curve is not secp256k1, the only curve go-ethereum's ECIES can use.
-    /// </exception>
-    private void RequireSupported(EciesScheme scheme)
+    private void RequireUsable(EciesScheme scheme)
     {
         ArgumentNullException.ThrowIfNull(scheme);
         ObjectDisposedException.ThrowIf(isDisposed, this);
-
-        scheme.Kind.RequireCurve(curveOid);
     }
 
     /// <summary>

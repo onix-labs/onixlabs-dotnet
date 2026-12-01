@@ -20,31 +20,29 @@ namespace OnixLabs.Security.Cryptography;
 public sealed partial class Ecies
 {
     /// <summary>
-    /// Gets the length of the ciphertext produced for a plaintext of the specified length, with the current key and the specified variant.
+    /// Gets the length of the ciphertext produced for a plaintext of the specified length, with the current key and the specified options.
     /// </summary>
     /// <param name="plaintextLength">The length of the plaintext, in bytes.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <returns>Returns the length of the ciphertext, in bytes.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="plaintextLength"/> is negative.</exception>
-    /// <exception cref="CryptographicException">Thrown when the variant does not support the key's curve.</exception>
     public int GetCiphertextLength(int plaintextLength, EciesScheme scheme)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(plaintextLength);
-        RequireSupported(scheme);
+        RequireUsable(scheme);
 
-        return checked(1 + (2 * fieldLength) + scheme.Kind.GetBodyLength(scheme, plaintextLength));
+        return checked(1 + (2 * fieldLength) + GetBodyLength(scheme, plaintextLength));
     }
 
     /// <summary>
     /// Encrypts the specified data to the current public key.
     /// </summary>
     /// <param name="data">The data to encrypt.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <returns>Returns the ciphertext.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> or <paramref name="scheme"/> is
     /// <see langword="null"/>.</exception>
-    /// <exception cref="CryptographicException">Thrown when the variant does not support the key's curve.</exception>
     public byte[] Encrypt(byte[] data, EciesScheme scheme)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -55,13 +53,11 @@ public sealed partial class Ecies
     /// Encrypts the specified data to the current public key, with the specified shared information.
     /// </summary>
     /// <param name="data">The data to encrypt.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <param name="sharedInfo1">SharedInfo1, which the key derivation function takes, or empty for none.</param>
     /// <param name="sharedInfo2">SharedInfo2, which the MAC covers, or empty for none.</param>
     /// <returns>Returns the ciphertext.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when shared information is given to a variant that takes none.</exception>
-    /// <exception cref="CryptographicException">Thrown when the variant does not support the key's curve.</exception>
     public byte[] Encrypt(
         ReadOnlySpan<byte> data,
         EciesScheme scheme,
@@ -69,7 +65,7 @@ public sealed partial class Ecies
         ReadOnlySpan<byte> sharedInfo2 = default)
     {
         byte[] destination = new byte[GetCiphertextLength(data.Length, scheme)];
-        EncryptCore(data, destination, scheme, sharedInfo1, sharedInfo2, null, default);
+        EncryptCore(data, destination, scheme, sharedInfo1, sharedInfo2, null);
         return destination;
     }
 
@@ -79,16 +75,14 @@ public sealed partial class Ecies
     /// <param name="data">The data to encrypt.</param>
     /// <param name="destination">The buffer that receives the ciphertext, which must be at least <see cref="GetCiphertextLength"/> long, and
     /// must not overlap <paramref name="data"/>.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <param name="sharedInfo1">SharedInfo1, which the key derivation function takes, or empty for none.</param>
     /// <param name="sharedInfo2">SharedInfo2, which the MAC covers, or empty for none.</param>
     /// <returns>Returns the number of bytes written to <paramref name="destination"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="destination"/> is too small or overlaps <paramref name="data"/>, or shared information is given to a
-    /// variant that takes none.
+    /// Thrown when <paramref name="destination"/> is too small or overlaps <paramref name="data"/>.
     /// </exception>
-    /// <exception cref="CryptographicException">Thrown when the variant does not support the key's curve.</exception>
     public int Encrypt(
         ReadOnlySpan<byte> data,
         Span<byte> destination,
@@ -107,12 +101,11 @@ public sealed partial class Ecies
     /// </summary>
     /// <param name="data">The data to encrypt.</param>
     /// <param name="destination">The buffer that receives the ciphertext, which must not overlap <paramref name="data"/>.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <param name="bytesWritten">When this method returns, contains the number of bytes written to <paramref name="destination"/>.</param>
     /// <returns>Returns <see langword="true"/> if <paramref name="destination"/> was large enough; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="destination"/> overlaps <paramref name="data"/>.</exception>
-    /// <exception cref="CryptographicException">Thrown when the variant does not support the key's curve.</exception>
     public bool TryEncrypt(ReadOnlySpan<byte> data, Span<byte> destination, EciesScheme scheme, out int bytesWritten) =>
         TryEncrypt(data, destination, scheme, default, default, out bytesWritten);
 
@@ -122,15 +115,13 @@ public sealed partial class Ecies
     /// </summary>
     /// <param name="data">The data to encrypt.</param>
     /// <param name="destination">The buffer that receives the ciphertext, which must not overlap <paramref name="data"/>.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <param name="sharedInfo1">SharedInfo1, which the key derivation function takes, or empty for none.</param>
     /// <param name="sharedInfo2">SharedInfo2, which the MAC covers, or empty for none.</param>
     /// <param name="bytesWritten">When this method returns, contains the number of bytes written to <paramref name="destination"/>.</param>
     /// <returns>Returns <see langword="true"/> if <paramref name="destination"/> was large enough; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="scheme"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="destination"/> overlaps <paramref name="data"/>, or shared
-    /// information is given to a variant that takes none.</exception>
-    /// <exception cref="CryptographicException">Thrown when the variant does not support the key's curve.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="destination"/> overlaps <paramref name="data"/>.</exception>
     public bool TryEncrypt(
         ReadOnlySpan<byte> data,
         Span<byte> destination,
@@ -144,59 +135,54 @@ public sealed partial class Ecies
 
         if (destination.Length < length) return false;
 
-        EncryptCore(data, destination[..length], scheme, sharedInfo1, sharedInfo2, null, default);
+        EncryptCore(data, destination[..length], scheme, sharedInfo1, sharedInfo2, null);
         bytesWritten = length;
         return true;
     }
 
     /// <summary>
-    /// Encrypts the specified data with the specified ephemeral key and, for go-ethereum's variant, initialization vector.
+    /// Encrypts the specified data with the specified ephemeral key.
     /// </summary>
     /// <param name="data">The data to encrypt.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <param name="sharedInfo1">SharedInfo1, or empty.</param>
     /// <param name="sharedInfo2">SharedInfo2, or empty.</param>
     /// <param name="ephemeralKey">The ephemeral private key.</param>
-    /// <param name="iv">The 16-byte initialization vector, for go-ethereum's variant only.</param>
     /// <returns>Returns the ciphertext.</returns>
-    /// <remarks>Why: the tests compare ciphertexts with known answers, which needs every random input fixed.</remarks>
+    /// <remarks>Why: the tests compare ciphertexts with known answers, which needs the ephemeral key fixed.</remarks>
     internal byte[] Encrypt(
         ReadOnlySpan<byte> data,
         EciesScheme scheme,
         ReadOnlySpan<byte> sharedInfo1,
         ReadOnlySpan<byte> sharedInfo2,
-        ECParameters ephemeralKey,
-        ReadOnlySpan<byte> iv)
+        ECParameters ephemeralKey)
     {
         byte[] destination = new byte[GetCiphertextLength(data.Length, scheme)];
-        EncryptCore(data, destination, scheme, sharedInfo1, sharedInfo2, ephemeralKey, iv);
+        EncryptCore(data, destination, scheme, sharedInfo1, sharedInfo2, ephemeralKey);
         return destination;
     }
 
     /// <summary>
     /// Encrypts the specified data: generates an ephemeral key pair, writes its public key R, derives the shared secret Z with the current
-    /// public key, and then has the variant's family encrypt and authenticate.
+    /// public key, and then encrypts and authenticates as SEC 1 specifies.
     /// </summary>
     /// <param name="data">The data to encrypt.</param>
     /// <param name="destination">The buffer that receives the ciphertext, which is exactly <see cref="GetCiphertextLength"/> long.</param>
-    /// <param name="scheme">The ECIES variant.</param>
+    /// <param name="scheme">The SEC 1 options.</param>
     /// <param name="sharedInfo1">SharedInfo1, or empty.</param>
     /// <param name="sharedInfo2">SharedInfo2, or empty.</param>
     /// <param name="ephemeralKey">The ephemeral private key to use, or <see langword="null"/> to generate one.</param>
-    /// <param name="iv">The initialization vector to use for go-ethereum's variant, or empty to generate one.</param>
     private void EncryptCore(
         ReadOnlySpan<byte> data,
         Span<byte> destination,
         EciesScheme scheme,
         ReadOnlySpan<byte> sharedInfo1,
         ReadOnlySpan<byte> sharedInfo2,
-        ECParameters? ephemeralKey,
-        ReadOnlySpan<byte> iv)
+        ECParameters? ephemeralKey)
     {
-        scheme.Kind.RequireSharedInfo(sharedInfo1, sharedInfo2);
         Require(!data.Overlaps(destination), "The destination must not overlap the data.", nameof(destination));
 
-        using ECDiffieHellman ephemeral = CreateKeyAgreement(curveOid);
+        using ECDiffieHellman ephemeral = ECDiffieHellman.Create();
 
         if (ephemeralKey is { } parameters) ephemeral.ImportParameters(parameters);
         else ephemeral.GenerateKey(curve);
@@ -215,7 +201,7 @@ public sealed partial class Ecies
 
         try
         {
-            scheme.Kind.Encrypt(scheme, point, sharedSecret, data, body, sharedInfo1, sharedInfo2, iv);
+            EncryptSec1(scheme, sharedSecret, data, body, sharedInfo1, sharedInfo2);
         }
         finally
         {

@@ -57,7 +57,7 @@ void Generate()
         [(0, "", "", false), (1, "", "", false), (15, "", "", false), (16, "", "", false), (33, "", "", false), (100, "0a0b", "", false),
             (100, "", "0c0d0e", false), (100, "01", "0203", false), (64, "", "", true), (64, "0405", "06", true)];
 
-    foreach (string curve in (string[])["P-256", "P-384", "P-521", "secp256k1"])
+    foreach (string curve in (string[])["P-256", "P-384", "P-521"])
     foreach ((string hash, int bits) in (ReadOnlySpan<(string, int)>)[("SHA1", 128), ("SHA256", 128), ("SHA256", 256), ("SHA384", 192), ("SHA512", 256)])
     foreach ((int length, string sharedInfo1, string sharedInfo2, bool compress) in cases)
     {
@@ -144,8 +144,7 @@ static ECDomainParameters GetDomain(string curve)
     {
         "P-256" => "secp256r1",
         "P-384" => "secp384r1",
-        "P-521" => "secp521r1",
-        _ => "secp256k1"
+        _ => "secp521r1"
     });
 
     return new ECDomainParameters(parameters);

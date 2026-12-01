@@ -33,19 +33,14 @@ namespace OnixLabs.Security.Cryptography;
 /// bytes generated afresh for every encryption.
 /// </para>
 /// <para>
-/// Why: the shape follows <see cref="AesGcm"/>, .NET's other authenticated cipher, so its constructors, properties and the buffer forms of
-/// <c>Encrypt</c> and <c>Decrypt</c> match. It differs where AES-CBC does: the parameter is <c>iv</c>, as in
-/// <see cref="SymmetricAlgorithm.EncryptCbc(ReadOnlySpan{byte}, ReadOnlySpan{byte}, PaddingMode)"/>, and decryption returns the plaintext
-/// length, because padding makes the ciphertext longer than the plaintext.
+/// The class is used as <see cref="AesGcm"/> is, with two differences that come from AES-CBC. The initialization vector parameter is
+/// named <c>iv</c>, as in <see cref="SymmetricAlgorithm.EncryptCbc(ReadOnlySpan{byte}, ReadOnlySpan{byte}, PaddingMode)"/>. And because
+/// padding makes the ciphertext longer than the plaintext, <see cref="GetCiphertextLength"/> gives the length of the ciphertext buffer, and
+/// decryption returns the length of the plaintext it wrote.
 /// </para>
 /// </remarks>
-internal sealed class AesCbcHmacSha2 : IDisposable
+public sealed class AesCbcHmacSha2 : IDisposable
 {
-    /// <summary>
-    /// The length in bytes of the initialization vector, one AES block.
-    /// </summary>
-    public const int IvLength = 16;
-
     /// <summary>
     /// The length in bytes of an AES block, to which ciphertext is padded.
     /// </summary>
@@ -118,6 +113,19 @@ internal sealed class AesCbcHmacSha2 : IDisposable
     public static bool IsSupported => true;
 
     /// <summary>
+    /// Gets the composite key sizes, in bytes, that the algorithm supports: 32 for <c>A128CBC-HS256</c>, 48 for <c>A192CBC-HS384</c> and 64
+    /// for <c>A256CBC-HS512</c>.
+    /// </summary>
+    /// <value>The supported composite key sizes, in bytes.</value>
+    public static KeySizes KeyByteSizes { get; } = new(32, 64, 16);
+
+    /// <summary>
+    /// Gets the initialization vector sizes, in bytes, that the algorithm supports: 16 bytes only, one AES block.
+    /// </summary>
+    /// <value>The supported initialization vector sizes, in bytes.</value>
+    public static KeySizes IvByteSizes { get; } = new(BlockLength, BlockLength, 0);
+
+    /// <summary>
     /// Gets the tag sizes, in bytes, that the algorithm supports: 16, 24 and 32, half the length of each composite key.
     /// </summary>
     /// <value>The supported tag sizes, in bytes.</value>
@@ -154,8 +162,7 @@ internal sealed class AesCbcHmacSha2 : IDisposable
     /// <param name="iv">The 16-byte initialization vector, which must be random and never reused with the same key.</param>
     /// <param name="plaintext">The plaintext to encrypt.</param>
     /// <param name="tag">The buffer that receives the authentication tag, which must be <see cref="TagSizeInBytes"/> long.</param>
-    /// <param name="associatedData">The associated data, which is authenticated but not encrypted; for JWE, the ASCII of the encoded
-    /// protected header.</param>
+    /// <param name="associatedData">The associated data, which is authenticated but not encrypted.</param>
     /// <returns>Returns a new <see cref="byte"/> array containing the ciphertext, of length <see cref="GetCiphertextLength"/>.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="iv"/> is not 16 bytes, or <paramref name="tag"/> is not
     /// <see cref="TagSizeInBytes"/> long.</exception>
@@ -175,8 +182,7 @@ internal sealed class AesCbcHmacSha2 : IDisposable
     /// <param name="ciphertext">The buffer that receives the ciphertext, which must be exactly <see cref="GetCiphertextLength"/>
     /// long.</param>
     /// <param name="tag">The buffer that receives the authentication tag, which must be <see cref="TagSizeInBytes"/> long.</param>
-    /// <param name="associatedData">The associated data, which is authenticated but not encrypted; for JWE, the ASCII of the encoded
-    /// protected header.</param>
+    /// <param name="associatedData">The associated data, which is authenticated but not encrypted.</param>
     /// <exception cref="ArgumentException">
     /// Thrown when <paramref name="iv"/> is not 16 bytes, <paramref name="ciphertext"/> is not <see cref="GetCiphertextLength"/> long, or
     /// <paramref name="tag"/> is not <see cref="TagSizeInBytes"/> long.
@@ -213,6 +219,8 @@ internal sealed class AesCbcHmacSha2 : IDisposable
     /// Thrown when the tag does not match the IV, ciphertext and associated data, or the ciphertext is not a whole, non-zero number of
     /// blocks.
     /// </exception>
+    /// <exception cref="CryptographicException">Thrown when the tag matches but the PKCS #7 padding is invalid, which only the key holder
+    /// can cause.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the current instance has been disposed.</exception>
     public byte[] Decrypt(
         ReadOnlySpan<byte> iv,
@@ -255,8 +263,8 @@ internal sealed class AesCbcHmacSha2 : IDisposable
     /// can cause.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the current instance has been disposed.</exception>
     /// <remarks>
-    /// Why: the tag is compared in constant time before any decryption, as RFC 7518 §5.2.2.2 requires, so that unauthenticated ciphertext
-    /// never reaches the padding check and cannot be used as a padding oracle.
+    /// The tag is compared in constant time before anything is decrypted, as RFC 7518 §5.2.2.2 requires, so ciphertext that fails
+    /// authentication never reaches the padding check and cannot be used as a padding oracle.
     /// </remarks>
     public int Decrypt(
         ReadOnlySpan<byte> iv,
@@ -325,7 +333,7 @@ internal sealed class AesCbcHmacSha2 : IDisposable
     /// <param name="iv">The initialization vector to check.</param>
     /// <exception cref="ArgumentException">Thrown when <paramref name="iv"/> is not 16 bytes.</exception>
     private static void RequireIv(ReadOnlySpan<byte> iv) =>
-        Require(iv.Length == IvLength, $"The initialization vector must be {IvLength} bytes.", nameof(iv));
+        Require(iv.Length == BlockLength, $"The initialization vector must be {BlockLength} bytes.", nameof(iv));
 
     /// <summary>
     /// Checks that the specified tag length is <see cref="TagSizeInBytes"/>.

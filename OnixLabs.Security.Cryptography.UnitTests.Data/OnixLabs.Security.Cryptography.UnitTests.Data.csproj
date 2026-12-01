@@ -13,6 +13,9 @@
         <EmbeddedResource Include="wycheproof_ecdh_secp384r1_test.json"/>
         <EmbeddedResource Include="wycheproof_ecdh_secp521r1_test.json"/>
         <EmbeddedResource Include="wycheproof_aes_wrap_test.json"/>
+        <EmbeddedResource Include="wycheproof_a128cbc_hs256_test.json"/>
+        <EmbeddedResource Include="wycheproof_a192cbc_hs384_test.json"/>
+        <EmbeddedResource Include="wycheproof_a256cbc_hs512_test.json"/>
         <EmbeddedResource Include="wycheproof_ecdsa_secp256k1_sha256_test.json"/>
         <EmbeddedResource Include="wycheproof_ecdsa_secp256k1_sha256_p1363_test.json"/>
         <EmbeddedResource Include="Jose\*.json"/>

@@ -31,7 +31,7 @@ public class SymmetricBenchmarks
     private readonly byte[] keyEncryptionKey = RandomNumberGenerator.GetBytes(32);
     private readonly byte[] contentEncryptionKey = RandomNumberGenerator.GetBytes(64);
     private readonly byte[] unwrapped = new byte[64];
-    private readonly byte[] iv = RandomNumberGenerator.GetBytes(AesCbcHmacSha2.IvLength);
+    private readonly byte[] iv = RandomNumberGenerator.GetBytes(AesCbcHmacSha2.IvByteSizes.MaxSize);
     private readonly byte[] nonce = RandomNumberGenerator.GetBytes(12);
     private readonly byte[] associatedData = RandomNumberGenerator.GetBytes(256);
     private readonly byte[] tag = new byte[32];

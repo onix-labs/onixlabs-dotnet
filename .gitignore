@@ -373,4 +373,5 @@ docs/
 nuget.config
 
 docs/
+.studio
 .studio/*.user.json

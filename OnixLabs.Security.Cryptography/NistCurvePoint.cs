@@ -20,7 +20,7 @@ namespace OnixLabs.Security.Cryptography;
 
 /// <summary>
 /// Represents a check that a public point lies on one of the NIST prime curves P-256, P-384 or P-521, as SEC 1 v2 §3.2.2.1 requires of
-/// public key validation.
+/// public key validation, and the decompression of a compressed point on those curves (SEC 1 v2 §2.3.4).
 /// </summary>
 /// <remarks>
 /// The curve constants p, a and b are copied from SEC 2 v2: §2.4.2 (secp256r1, P-256), §2.5.1 (secp384r1, P-384) and §2.6.1 (secp521r1,
@@ -81,13 +81,7 @@ internal static class NistCurvePoint
     /// </returns>
     public static bool IsOnCurve(ECParameters parameters)
     {
-        Curve? curve = parameters.Curve.Oid.Value switch
-        {
-            P256Oid => P256,
-            P384Oid => P384,
-            P521Oid => P521,
-            _ => null
-        };
+        Curve? curve = Find(parameters.Curve.Oid.Value);
 
         if (curve is null || parameters.Q.X is null || parameters.Q.Y is null) return false;
 
@@ -96,6 +90,46 @@ internal static class NistCurvePoint
 
         return curve.Contains(x, y);
     }
+
+    /// <summary>
+    /// Attempts to decompress a point in the compressed form of SEC 1 v2 §2.3.3, <c>02 ‖ X</c> or <c>03 ‖ X</c>, as §2.3.4 defines.
+    /// </summary>
+    /// <param name="curveOid">The OID of the curve: P-256, P-384 or P-521.</param>
+    /// <param name="encoded">The compressed point.</param>
+    /// <param name="point">When this method returns, contains the point with both coordinates, if it is valid.</param>
+    /// <returns>
+    /// Returns <see langword="true"/> if the encoding has the right length and prefix, X is in [0, p), and X is the x-coordinate of a point
+    /// on the curve; otherwise, <see langword="false"/>, including when the curve is not one of P-256, P-384 or P-521.
+    /// </returns>
+    public static bool TryDecompress(string? curveOid, ReadOnlySpan<byte> encoded, out ECPoint point)
+    {
+        point = default;
+        Curve? curve = Find(curveOid);
+
+        if (curve is null || encoded.Length != 1 + curve.Length || encoded[0] is not (0x02 or 0x03)) return false;
+
+        BigInteger x = new(encoded[1..], isUnsigned: true, isBigEndian: true);
+
+        if (!curve.TryGetY(x, isOdd: encoded[0] == 0x03, out BigInteger y)) return false;
+
+        byte[] yBytes = new byte[curve.Length];
+        y.TryWriteBytes(yBytes.AsSpan(curve.Length - y.GetByteCount(isUnsigned: true)), out _, isUnsigned: true, isBigEndian: true);
+        point = new ECPoint { X = encoded[1..].ToArray(), Y = yBytes };
+        return true;
+    }
+
+    /// <summary>
+    /// Finds the curve with the specified OID.
+    /// </summary>
+    /// <param name="curveOid">The OID of the curve.</param>
+    /// <returns>Returns the curve, or <see langword="null"/> if it is not one of P-256, P-384 or P-521.</returns>
+    private static Curve? Find(string? curveOid) => curveOid switch
+    {
+        P256Oid => P256,
+        P384Oid => P384,
+        P521Oid => P521,
+        _ => null
+    };
 
     /// <summary>
     /// Represents the constants of a short Weierstrass curve y^2 = x^3 + ax + b over GF(p).
@@ -121,6 +155,12 @@ internal static class NistCurvePoint
         private readonly BigInteger b = Parse(b);
 
         /// <summary>
+        /// Gets the length in bytes of a field element.
+        /// </summary>
+        /// <value>The length in bytes of the field prime p.</value>
+        public int Length { get; } = Convert.FromHexString(prime).Length;
+
+        /// <summary>
         /// Determines whether the specified affine point lies on the current curve.
         /// </summary>
         /// <param name="x">The x-coordinate of the point.</param>
@@ -135,6 +175,29 @@ internal static class NistCurvePoint
             BigInteger right = ((x * x % p * x) + (a * x) + b) % p;
 
             return left == right;
+        }
+
+        /// <summary>
+        /// Attempts to find the y-coordinate of the point with the specified x-coordinate and parity.
+        /// </summary>
+        /// <param name="x">The x-coordinate.</param>
+        /// <param name="isOdd">Whether the y-coordinate is odd.</param>
+        /// <param name="y">When this method returns, contains the y-coordinate, if there is a point with the specified x-coordinate.</param>
+        /// <returns>Returns <see langword="true"/> if x is in [0, p) and x^3 + ax + b is a square; otherwise, <see langword="false"/>.</returns>
+        /// <remarks>Why: p ≡ 3 (mod 4) for P-256, P-384 and P-521, so a square root of α is α^((p + 1) / 4), when one exists.</remarks>
+        public bool TryGetY(BigInteger x, bool isOdd, out BigInteger y)
+        {
+            y = BigInteger.Zero;
+
+            if (x.Sign < 0 || x >= p) return false;
+
+            BigInteger alpha = ((x * x % p * x) + (a * x) + b) % p;
+            BigInteger beta = BigInteger.ModPow(alpha, (p + 1) / 4, p);
+
+            if (beta * beta % p != alpha) return false;
+
+            y = beta.IsEven == isOdd ? (p - beta) % p : beta;
+            return true;
         }
 
         /// <summary>

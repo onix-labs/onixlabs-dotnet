@@ -90,6 +90,7 @@ Strongly typed cryptographic primitives and structures with value semantics, des
 -   Raw shared secrets for key derivation (`DeriveRawSharedSecret`) as well as hashed ones (`DeriveSharedSecret`), on both ECDH and X25519 keys, with public key validation
 -   AES-CBC-HMAC-SHA2 authenticated encryption (`AesCbcHmacSha2`): `A128CBC-HS256`, `A192CBC-HS384` and `A256CBC-HS512` from RFC 7518, chosen by the key's length, shaped like .NET's `AesGcm`
 -   secp256k1 ECDSA signature verification (JOSE `ES256K`) through `EcdsaPublicKey` on every platform, using the platform's implementation where it supports the curve and managed code elsewhere
+-   ECIES public-key encryption (`Ecies`, an `ECAlgorithm` used like .NET's `RSA`) on P-256, P-384 and P-521, in the SEC 1 variants that `EciesScheme` names, tested against Bouncy Castle's implementation of SEC 1
 -   JOSE, in the `OnixLabs.Security.Cryptography.Jose` namespace, with exactly what DIDComm Messaging v2.1 needs to sign and encrypt messages:
     -   JSON Web Keys (`JsonWebKey`): OKP (X25519, Ed25519) and EC (P-256, P-384, P-521, secp256k1), converted to and from the library's key types, with RFC 7638 thumbprints
     -   JSON Web Signatures (`JsonWebSignature`) in the General and Flattened JSON serializations, signing with EdDSA, ES256, ES384 and ES512, and verifying those and ES256K

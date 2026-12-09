@@ -18,59 +18,53 @@ using System.Security.Cryptography;
 
 namespace OnixLabs.Security.Cryptography;
 
-public abstract partial class MerkleTree<T>
+public sealed partial class MerkleTree<T>
 {
     /// <summary>
-    /// Creates a Merkle tree from the specified <see cref="IHashable"/> leaf nodes.
+    /// Creates a Merkle tree from the specified values, whose hashes are the leaf entries.
     /// </summary>
-    /// <param name="leaves">The Merkle tree leaf nodes from which to build a Merkle tree.</param>
-    /// <param name="algorithm">The hash algorithm that will be used to hash together left-hand and right-hand <see cref="MerkleTree"/> nodes.</param>
-    /// <returns>Returns a new <see cref="MerkleTree"/> node that represents the Merkle root.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="leaves"/> is empty.</exception>
-    /// <exception cref="CryptographicException">Thrown when a hash could not be computed while building the Merkle tree.</exception>
-    public static MerkleTree<T> Create(IEnumerable<T> leaves, HashAlgorithm algorithm)
-    {
-        // ReSharper disable once HeapView.ObjectAllocation
-        List<MerkleTree<T>> nodes = [];
-
-        // ReSharper disable once LoopCanBeConvertedToQuery, HeapView.ObjectAllocation.Possible, HeapView.ObjectAllocation.Evident
-        foreach (T leaf in leaves) nodes.Add(new MerkleTreeLeafNode(leaf, algorithm));
-
-        Require(nodes.Count > 0, "Cannot construct a Merkle tree from an empty list.", nameof(leaves));
-        return BuildMerkleTree(nodes, algorithm);
-    }
+    /// <param name="leaves">The values, in order; there may be none.</param>
+    /// <param name="algorithm">
+    /// The hash algorithm that the tree uses. The caller keeps ownership of it, and must not dispose it while the tree, or any tree made from
+    /// it, is in use. The tree locks it while hashing, so it must not be used by code that does not also lock it.
+    /// </param>
+    /// <returns>Returns a new Merkle tree containing the specified values.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="leaves"/> or <paramref name="algorithm"/> is <see langword="null"/>.</exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public static MerkleTree<T> Create(IEnumerable<T> leaves, HashAlgorithm algorithm) => Create(leaves, MerkleTreeHasher.FromAlgorithm(algorithm));
 
     /// <summary>
-    /// Builds a Merkle tree from the specified <see cref="MerkleTree{T}"/> nodes.
+    /// Creates a Merkle tree from the specified values, whose hashes are the leaf entries.
     /// </summary>
-    /// <param name="nodes">The Merkle tree nodes from which to build a Merkle tree, which are consumed in the process.</param>
-    /// <param name="algorithm">The hash algorithm that will be used to hash together left-hand and right-hand <see cref="MerkleTree{T}"/> nodes.</param>
-    /// <returns>Returns a new <see cref="MerkleTree{T}"/> node that represents the Merkle root.</returns>
-    /// <remarks>
-    /// Why: each level is reduced in place, so building a tree of n leaves allocates only the n - 1 branch nodes and at most one empty node,
-    /// rather than a new list or array per level. Every node is immutable, so a single empty node is shared by every odd-length level.
-    /// </remarks>
-    private static MerkleTree<T> BuildMerkleTree(List<MerkleTree<T>> nodes, HashAlgorithm algorithm)
+    /// <param name="leaves">The values, in order; there may be none.</param>
+    /// <param name="algorithmFactory">
+    /// The function that creates the hash algorithm that the tree uses. Each operation creates its own instance and disposes it afterwards, so
+    /// several threads can use the tree, and any tree made from it, at once.
+    /// </param>
+    /// <returns>Returns a new Merkle tree containing the specified values.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="leaves"/> or <paramref name="algorithmFactory"/> is <see langword="null"/>.</exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public static MerkleTree<T> Create(IEnumerable<T> leaves, Func<HashAlgorithm> algorithmFactory) =>
+        Create(leaves, MerkleTreeHasher.FromFactory(algorithmFactory));
+
+    /// <summary>
+    /// Creates a Merkle tree from the specified values, with the specified hasher.
+    /// </summary>
+    /// <param name="leaves">The values, in order.</param>
+    /// <param name="hasher">The source of the hash algorithm that the tree uses.</param>
+    /// <returns>Returns a new Merkle tree containing the specified values.</returns>
+    private static MerkleTree<T> Create(IEnumerable<T> leaves, MerkleTreeHasher hasher) =>
+        new(MerkleTreeStructure.Create(hasher, RequireNotNull(leaves), CreateLeaf));
+
+    /// <summary>
+    /// Creates a leaf from the specified value, whose hash is the leaf entry.
+    /// </summary>
+    /// <param name="algorithm">The hash algorithm that computes the value's hash and the leaf hash.</param>
+    /// <param name="value">The value.</param>
+    /// <returns>Returns a new leaf for the specified value.</returns>
+    private static MerkleTreeLeaf CreateLeaf(HashAlgorithm algorithm, T value)
     {
-        MerkleTreeEmptyNode? emptyNode = null;
-
-        while (nodes.Count > 1)
-        {
-            // ReSharper disable once HeapView.ObjectAllocation.Evident
-            if (nodes.Count % 2 is not 0) nodes.Add(emptyNode ??= new MerkleTreeEmptyNode(algorithm));
-
-            int mergedCount = nodes.Count / 2;
-
-            // Why: writing branch i to position i is safe, because it reads positions 2i and 2i + 1, which are never earlier than i.
-            for (int index = 0; index < mergedCount; index++)
-            {
-                // ReSharper disable once HeapView.ObjectAllocation.Evident
-                nodes[index] = new MerkleTreeBranchNode(nodes[2 * index], nodes[2 * index + 1], algorithm);
-            }
-
-            nodes.RemoveRange(mergedCount, nodes.Count - mergedCount);
-        }
-
-        return nodes[0];
+        Hash entry = value.ComputeHash(algorithm);
+        return new MerkleTreeLeaf<T>(MerkleTreeHasher.HashLeaf(algorithm, entry), entry, value);
     }
 }

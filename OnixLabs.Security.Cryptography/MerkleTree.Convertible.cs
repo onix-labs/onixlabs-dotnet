@@ -16,7 +16,7 @@ using System;
 
 namespace OnixLabs.Security.Cryptography;
 
-public abstract partial class MerkleTree
+public sealed partial class MerkleTree
 {
     /// <inheritdoc/>
     public ReadOnlyMemory<byte> AsReadOnlyMemory() => Hash.AsReadOnlyMemory();

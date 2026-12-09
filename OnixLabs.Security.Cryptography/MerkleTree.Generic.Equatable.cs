@@ -14,13 +14,16 @@
 
 namespace OnixLabs.Security.Cryptography;
 
-public abstract partial class MerkleTree<T>
+public sealed partial class MerkleTree<T>
 {
     /// <inheritdoc/>
+    /// <remarks>
+    /// Trees are equal when their root hashes are equal. This method uses constant-time comparison to prevent timing attacks.
+    /// </remarks>
     public bool Equals(MerkleTree<T>? other) => ReferenceEquals(this, other) || other is not null && other.Hash == Hash;
 
     /// <inheritdoc/>
-    public override bool Equals(object? obj) => Equals(obj as MerkleTree);
+    public override bool Equals(object? obj) => Equals(obj as MerkleTree<T>);
 
     /// <inheritdoc/>
     public override int GetHashCode() => Hash.GetHashCode();

@@ -23,7 +23,7 @@ namespace OnixLabs.Core;
 /// Represents a result value, which signifies the presence of a value or an exception.
 /// </summary>
 /// <typeparam name="T">The type of the underlying result value.</typeparam>
-public closed class Result<T> : IValueEquatable<Result<T>>, IDisposable, IAsyncDisposable
+public closed class Result<T> : IValueEquatable<Result<T>>
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="Result{T}"/> class.
@@ -173,26 +173,6 @@ public closed class Result<T> : IValueEquatable<Result<T>>, IDisposable, IAsyncD
     /// <param name="right">The <paramref name="right"/> instance to compare.</param>
     /// <returns>Returns <see langword="true"/> if the <paramref name="left"/> instance is not equal to the <paramref name="right"/> instance; otherwise, <see langword="false"/>.</returns>
     public static bool operator !=(Result<T>? left, Result<T>? right) => !Equals(left, right);
-
-    /// <inheritdoc/>
-    public void Dispose()
-    {
-        // ReSharper disable once HeapView.PossibleBoxingAllocation
-        if (this is Success<T> { Value: IDisposable disposable })
-            disposable.Dispose();
-
-        GC.SuppressFinalize(this);
-    }
-
-    /// <inheritdoc/>
-    public async ValueTask DisposeAsync()
-    {
-        // ReSharper disable once HeapView.PossibleBoxingAllocation
-        if (this is Success<T> { Value: IAsyncDisposable disposable })
-            await disposable.DisposeAsync().ConfigureAwait(false);
-
-        GC.SuppressFinalize(this);
-    }
 
     /// <inheritdoc/>
     public bool Equals(Result<T>? other) => ResultEqualityComparer<T>.Default.Equals(this, other);

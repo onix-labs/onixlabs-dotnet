@@ -23,6 +23,7 @@
         <EmbeddedResource Include="wycheproof_ecdh_secp521r1_ecpoint_test.json"/>
         <EmbeddedResource Include="Jose\*.json"/>
         <EmbeddedResource Include="Ecies\*.json"/>
+        <EmbeddedResource Include="Merkle\*.json"/>
     </ItemGroup>
     <ItemGroup>
         <!-- Why: the ECIES oracles are standalone programs that generate the fixtures, not part of this project. See Ecies/Oracles/README.md. -->

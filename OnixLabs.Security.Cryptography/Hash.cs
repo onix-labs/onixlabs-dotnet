@@ -78,6 +78,17 @@ public readonly partial struct Hash : ICryptoPrimitive<Hash>, IValueComparable<H
     public int Length => value?.Length ?? 0;
 
     /// <summary>
+    /// Creates a new <see cref="Hash"/> instance that takes ownership of the specified <see cref="byte"/> array, without copying it.
+    /// </summary>
+    /// <param name="value">The newly allocated array that nothing else references, and that nothing will modify.</param>
+    /// <returns>Returns a new <see cref="Hash"/> instance whose underlying value is the specified array.</returns>
+    /// <remarks>
+    /// Why: Merkle trees compute thousands of hashes into fresh arrays, and copying each one again, as the public constructors must, doubled
+    /// their allocations. Only callers that allocate the array themselves may use this.
+    /// </remarks>
+    internal static Hash FromOwnedArray(byte[] value) => new(value);
+
+    /// <summary>
     /// Creates a new <see cref="byte"/> array of the specified length, with every element set to the specified value.
     /// </summary>
     /// <param name="value">The value of every element.</param>

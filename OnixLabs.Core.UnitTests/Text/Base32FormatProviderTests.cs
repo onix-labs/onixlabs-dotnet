@@ -112,7 +112,7 @@ public sealed class Base32FormatProviderTests
     {
         // Given
         const int expectedValue = 4;
-        const string expectedName = "Base32Hex";
+        const string expectedName = "ExtendedHex";
         const string expectedAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
         const bool expectedPadding = false;
 
@@ -222,7 +222,7 @@ public sealed class Base32FormatProviderTests
     {
         // Given
         const int expectedValue = 9;
-        const string expectedName = "PaddedBase32Hex";
+        const string expectedName = "PaddedExtendedHex";
         const string expectedAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
         const bool expectedPadding = true;
 
@@ -239,21 +239,29 @@ public sealed class Base32FormatProviderTests
         Assert.Equal(expectedPadding, actualPadding);
     }
 
-    [Fact(DisplayName = "Base32FormatProvider.Base32Hex and PaddedBase32Hex should be the same entries as ExtendedHex and PaddedExtendedHex")]
-    public void Base32FormatProviderObsoleteHexNamesShouldBeTheSameEntriesAsExtendedHex()
+    [Fact(DisplayName = "Base32FormatProvider.FromName should resolve ExtendedHex and PaddedExtendedHex by their names")]
+    public void Base32FormatProviderFromNameShouldResolveExtendedHexByName()
     {
         // When
-#pragma warning disable CS0618
-        Base32FormatProvider unpadded = Base32FormatProvider.Base32Hex;
-        Base32FormatProvider padded = Base32FormatProvider.PaddedBase32Hex;
-#pragma warning restore CS0618
+        Base32FormatProvider unpadded = Base32FormatProvider.FromName("ExtendedHex");
+        Base32FormatProvider padded = Base32FormatProvider.FromName("PaddedExtendedHex");
 
         // Then
         Assert.Same(Base32FormatProvider.ExtendedHex, unpadded);
         Assert.Same(Base32FormatProvider.PaddedExtendedHex, padded);
-        Assert.Same(Base32FormatProvider.ExtendedHex, Base32FormatProvider.FromName("Base32Hex"));
-        Assert.Same(Base32FormatProvider.PaddedExtendedHex, Base32FormatProvider.FromName("PaddedBase32Hex"));
         Assert.Equal(10, Base32FormatProvider.GetAll().Count);
+    }
+
+    [Theory(DisplayName = "Base32FormatProvider.FromName should not resolve the names removed in 17.0.0")]
+    [InlineData("Base32Hex")]
+    [InlineData("PaddedBase32Hex")]
+    public void Base32FormatProviderFromNameShouldNotResolveRemovedNames(string name)
+    {
+        // When
+        Exception exception = Assert.Throws<ArgumentException>(() => Base32FormatProvider.FromName(name));
+
+        // Then
+        Assert.Contains(name, exception.Message);
     }
 
     [Fact(DisplayName = "Base32FormatProvider.GetFormat should return Base32FormatProvider when the given type is Base32FormatProvider")]

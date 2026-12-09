@@ -21,6 +21,9 @@ namespace OnixLabs.Security.Cryptography;
 public abstract partial class PublicKey
 {
     /// <inheritdoc/>
+    /// <remarks>
+    /// This method uses constant-time comparison to prevent timing attacks.
+    /// </remarks>
     public bool Equals(PublicKey? other) =>
         ReferenceEquals(this, other)
         || other is not null

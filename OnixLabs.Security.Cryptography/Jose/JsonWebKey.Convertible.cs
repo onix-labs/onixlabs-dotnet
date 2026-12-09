@@ -325,7 +325,7 @@ public sealed partial class JsonWebKey
     /// </remarks>
     private static void RequireMatchingPublicKey(ReadOnlySpan<byte> derived, ReadOnlySpan<byte> expected)
     {
-        if (!derived.SequenceEqual(expected))
+        if (!CryptographicOperations.FixedTimeEquals(derived, expected))
             throw new CryptographicException("The public part of the JSON Web Key does not match its private part.");
     }
 }

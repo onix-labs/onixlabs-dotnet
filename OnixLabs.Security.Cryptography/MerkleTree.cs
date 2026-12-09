@@ -12,82 +12,46 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-using System.Security.Cryptography;
-
 namespace OnixLabs.Security.Cryptography;
 
 /// <summary>
-/// Represents a Merkle tree.
+/// Represents an RFC 9162 Merkle tree: an immutable, ordered list of leaf entries with a root hash, from which inclusion and consistency
+/// proofs can be made.
 /// </summary>
-public abstract partial class MerkleTree : ICryptoPrimitive<MerkleTree>
+/// <remarks>
+/// <para>
+/// A leaf is hashed as HASH(0x00 || entry), and two children as HASH(0x01 || left || right), so a node can never pass as a leaf. A tree whose
+/// size is not a power of two is split at the largest power of two below its size, with no padding. The root of an empty tree is the hash of
+/// no bytes.
+/// </para>
+/// <para>
+/// A tree never changes. Adding leaves returns a new tree that shares the nodes of the current one, so adding a leaf computes about log n new
+/// hashes, and every earlier tree stays valid. Trees can therefore be shared between threads; see the <c>Create</c> overloads for how the hash
+/// algorithm is shared.
+/// </para>
+/// </remarks>
+public sealed partial class MerkleTree : ICryptoPrimitive<MerkleTree>
 {
     /// <summary>
+    /// The immutable structure of the tree.
+    /// </summary>
+    private readonly MerkleTreeStructure structure;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="MerkleTree"/> class.
-    /// This constructor is marked internal to prevent external implementation.
     /// </summary>
-    internal MerkleTree(Hash hash) => Hash = hash;
+    /// <param name="structure">The immutable structure of the tree.</param>
+    internal MerkleTree(MerkleTreeStructure structure) => this.structure = structure;
 
     /// <summary>
-    /// Gets the <see cref="Hash"/> of the current <see cref="MerkleTree"/> node.
+    /// Gets the number of leaves in the tree.
     /// </summary>
-    /// <value>The <see cref="Hash"/> of the current <see cref="MerkleTree"/> node.</value>
-    public Hash Hash { get; }
+    /// <value>The number of leaves in the tree.</value>
+    public int Count => structure.Count;
 
     /// <summary>
-    /// Represents a Merkle tree branch node.
+    /// Gets the root hash of the tree.
     /// </summary>
-    private sealed class MerkleTreeBranchNode : MerkleTree
-    {
-        /// <summary>
-        /// Initializes a new instance of the <see cref="MerkleTreeBranchNode"/> class.
-        /// </summary>
-        /// <param name="left">The <paramref name="left"/> <see cref="MerkleTree"/> node.</param>
-        /// <param name="right">The <paramref name="right"/> <see cref="MerkleTree"/> node.</param>
-        /// <param name="algorithm">The hash algorithm that will be used to hash together the <paramref name="left"/> and <paramref name="right"/> <see cref="MerkleTree"/> nodes.</param>
-        public MerkleTreeBranchNode(MerkleTree left, MerkleTree right, HashAlgorithm algorithm) : base(Hash.Concatenate(algorithm, left.Hash, right.Hash))
-        {
-            Left = left;
-            Right = right;
-        }
-
-        /// <summary>
-        /// Gets the left-hand <see cref="MerkleTree"/> node.
-        /// </summary>
-        /// <value>The left-hand child <see cref="MerkleTree"/> node.</value>
-        public MerkleTree Left { get; }
-
-        /// <summary>
-        /// Gets the right-hand <see cref="MerkleTree"/> node.
-        /// </summary>
-        /// <value>The right-hand child <see cref="MerkleTree"/> node.</value>
-        public MerkleTree Right { get; }
-    }
-
-    /// <summary>
-    /// Represents a Merkle tree leaf node.
-    /// </summary>
-    private sealed class MerkleTreeLeafNode : MerkleTree
-    {
-        /// <summary>
-        /// Initializes a new instance of the <see cref="MerkleTreeLeafNode"/> class.
-        /// </summary>
-        /// <param name="hash">The <see cref="Hash"/> value for the current node.</param>
-        public MerkleTreeLeafNode(Hash hash) : base(hash)
-        {
-        }
-    }
-
-    /// <summary>
-    /// Represents an empty Merkle tree node.
-    /// </summary>
-    private sealed class MerkleTreeEmptyNode : MerkleTree
-    {
-        /// <summary>
-        /// Initializes a new instance of the <see cref="MerkleTreeEmptyNode"/> class.
-        /// </summary>
-        /// <param name="algorithm">The hash algorithm that will be used to determine the size of the required empty hash.</param>
-        public MerkleTreeEmptyNode(HashAlgorithm algorithm) : base(new Hash(0x00, algorithm.HashSize / 8))
-        {
-        }
-    }
+    /// <value>The RFC 9162 root hash of the tree, which is the hash of no bytes when the tree is empty.</value>
+    public Hash Hash => structure.Hash;
 }

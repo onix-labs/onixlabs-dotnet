@@ -13,6 +13,7 @@
 // limitations under the License.
 
 using System;
+using System.Security.Cryptography;
 
 namespace OnixLabs.Security.Cryptography;
 
@@ -29,7 +30,7 @@ internal readonly partial struct Ed25519FieldElement
         Span<byte> b = stackalloc byte[32];
         WriteBytes(a);
         other.WriteBytes(b);
-        return a.SequenceEqual(b);
+        return CryptographicOperations.FixedTimeEquals(a, b);
     }
 
     /// <summary>

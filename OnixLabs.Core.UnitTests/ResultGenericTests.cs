@@ -3948,57 +3948,39 @@ public sealed class ResultGenericTests
         Assert.Equal(FailureException, exception);
     }
 
-    [Fact(DisplayName = "Result.Dispose from success should produce the expected result.")]
-    public void ResultDisposeFromSuccessShouldProduceExpectedResult()
+    [Theory(DisplayName = "Result<T> should not be disposable.")]
+    [InlineData(typeof(Result<Disposable>))]
+    [InlineData(typeof(Success<Disposable>))]
+    [InlineData(typeof(Failure<Disposable>))]
+    public void ResultShouldNotBeDisposable(Type type)
+    {
+        // When
+        bool isDisposable = typeof(IDisposable).IsAssignableFrom(type);
+        bool isAsyncDisposable = typeof(IAsyncDisposable).IsAssignableFrom(type);
+
+        // Then
+        Assert.False(isDisposable);
+        Assert.False(isAsyncDisposable);
+    }
+
+    [Fact(DisplayName = "Result<T> APIs should not dispose the value of a success.")]
+    public async Task ResultApisShouldNotDisposeTheValueOfSuccess()
     {
         // Given
         Disposable disposable = new();
         Result<Disposable> result = Result<Disposable>.Success(disposable);
+        Result<Disposable> other = Result<Disposable>.Success(disposable);
 
         // When
-        result.Dispose();
-
-        // Then
-        Assert.True(disposable.IsDisposed);
-    }
-
-    [Fact(DisplayName = "Result.Dispose from failure should produce the expected result.")]
-    public void ResultDisposeFromFailureShouldProduceExpectedResult()
-    {
-        // Given
-        Disposable disposable = new();
-        Result<Disposable> result = Result<Disposable>.Failure(FailureException);
-
-        // When
-        result.Dispose();
-
-        // Then
-        Assert.False(disposable.IsDisposed);
-    }
-
-    [Fact(DisplayName = "Result.DisposeAsync from success should produce the expected result.")]
-    public async Task ResultDisposeAsyncFromSuccessShouldProduceExpectedResult()
-    {
-        // Given
-        Disposable disposable = new();
-        Result<Disposable> result = Result<Disposable>.Success(disposable);
-
-        // When
-        await result.DisposeAsync();
-
-        // Then
-        Assert.True(disposable.IsDisposed);
-    }
-
-    [Fact(DisplayName = "Result.DisposeAsync from failure should produce the expected result.")]
-    public async Task ResultDisposeAsyncFromFailureShouldProduceExpectedResult()
-    {
-        // Given
-        Disposable disposable = new();
-        Result<Disposable> result = Result<Disposable>.Failure(FailureException);
-
-        // When
-        await result.DisposeAsync();
+        _ = result.GetValueOrThrow();
+        _ = result.GetValueOrDefault();
+        _ = result.Equals(other);
+        _ = result.GetHashCode();
+        _ = result.ToString();
+        result.Match(success: _ => { });
+        _ = result.Select(value => value);
+        _ = result.SelectMany(value => Result<Disposable>.Success(value));
+        _ = await result.SelectAsync(value => Task.FromResult(value), TestContext.Current.CancellationToken);
 
         // Then
         Assert.False(disposable.IsDisposed);

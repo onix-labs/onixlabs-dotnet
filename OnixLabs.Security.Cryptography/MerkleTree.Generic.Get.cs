@@ -15,74 +15,83 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Security.Cryptography;
 
 namespace OnixLabs.Security.Cryptography;
 
-public abstract partial class MerkleTree<T>
+public sealed partial class MerkleTree<T>
 {
     /// <summary>
-    /// Obtains a hash-only, non-generic <see cref="MerkleTree"/> instance from the current <see cref="MerkleTree{T}"/> instance.
+    /// Gets the root hash of the tree formed by the first <paramref name="count"/> values of the current tree.
     /// </summary>
-    /// <param name="algorithm">The hash algorithm that will be used to construct the resulting <see cref="MerkleTree"/>.</param>
-    /// <returns>Returns a new hash-only, non-generic <see cref="MerkleTree"/> instance from the current <see cref="MerkleTree{T}"/> instance.</returns>
-    /// <exception cref="CryptographicException">Thrown when a hash could not be computed while building the resulting Merkle tree.</exception>
-    public MerkleTree ToMerkleTree(HashAlgorithm algorithm)
-    {
-        IEnumerable<Hash> hashes = GetLeafHashes();
-        return Create(hashes, algorithm);
-    }
+    /// <param name="count">The number of values, from the first, that form the tree.</param>
+    /// <returns>Returns the RFC 9162 root hash of the tree formed by the first <paramref name="count"/> values.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="count"/> is negative or greater than <see cref="Count"/>.</exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public Hash GetHash(int count) => structure.GetHash(count);
 
     /// <summary>
-    /// Obtains the leaf values from the current <see cref="MerkleTree{T}"/> instance.
+    /// Gets a proof that the value at the specified index is included in the current tree.
     /// </summary>
-    /// <returns>Returns a new <see cref="IReadOnlyList{T}"/> containing the leaf values from the current <see cref="MerkleTree{T}"/> instance.</returns>
-    public IReadOnlyList<T> GetLeafValues()
-    {
-        // Why: an immutable array keeps the result read-only with a single backing array, where an immutable list allocates a node per leaf.
-        // ReSharper disable once HeapView.ObjectAllocation
-        ImmutableArray<T>.Builder result = ImmutableArray.CreateBuilder<T>();
-        CollectLeafValues(this, result);
-        return result.DrainToImmutable();
-    }
+    /// <param name="index">The zero-based index of the value.</param>
+    /// <returns>Returns an RFC 9162 inclusion proof for the value at the specified index, in the current tree.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="index"/> is negative, or not less than <see cref="Count"/>.</exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public MerkleInclusionProof GetInclusionProof(int index) => GetInclusionProof(index, Count);
 
     /// <summary>
-    /// Recursively iterates through the specified <see cref="MerkleTree"/> to collect leaf hashes.
+    /// Gets a proof that the value at the specified index is included in the tree formed by the first <paramref name="count"/> values.
     /// </summary>
-    /// <param name="current">The current <see cref="MerkleTree"/> from which to begin iterating through.</param>
-    /// <param name="hashes">The collection that will contain the leaf hashes from the current <see cref="MerkleTree"/>.</param>
-    // ReSharper disable TailRecursiveCall
-    protected override void CollectLeafHashes(MerkleTree current, ICollection<Hash> hashes)
-    {
-        switch (current)
-        {
-            case MerkleTreeBranchNode branch:
-                CollectLeafHashes(branch.Left, hashes);
-                CollectLeafHashes(branch.Right, hashes);
-                break;
-            case MerkleTreeLeafNode leaf:
-                hashes.Add(leaf.Hash);
-                break;
-        }
-    }
+    /// <param name="index">The zero-based index of the value.</param>
+    /// <param name="count">The number of values, from the first, that form the tree.</param>
+    /// <returns>Returns an RFC 9162 inclusion proof for the value at the specified index, in the tree formed by the first <paramref name="count"/> values.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="count"/> is not between one and <see cref="Count"/>, or <paramref name="index"/> is negative or not less than it.
+    /// </exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public MerkleInclusionProof GetInclusionProof(int index, int count) => new(index, count, structure.GetInclusionPath(index, count));
 
     /// <summary>
-    /// Recursively iterates through the specified <see cref="MerkleTree{T}"/> to collect leaf values.
+    /// Gets a proof that the current tree extends the tree formed by its first <paramref name="fromCount"/> values.
     /// </summary>
-    /// <param name="current">The current <see cref="MerkleTree{T}"/> from which to begin iterating through.</param>
-    /// <param name="values">The list that will contain the leaf values from the current <see cref="MerkleTree{T}"/>.</param>
-    // ReSharper disable TailRecursiveCall
-    private static void CollectLeafValues(MerkleTree<T> current, ICollection<T> values)
-    {
-        switch (current)
-        {
-            case MerkleTreeBranchNode branch:
-                CollectLeafValues(branch.Left, values);
-                CollectLeafValues(branch.Right, values);
-                break;
-            case MerkleTreeLeafNode leaf:
-                values.Add(leaf.Value);
-                break;
-        }
-    }
+    /// <param name="fromCount">The number of values, from the first, that form the earlier tree.</param>
+    /// <returns>Returns an RFC 9162 consistency proof from the tree formed by the first <paramref name="fromCount"/> values to the current tree.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="fromCount"/> is negative or greater than <see cref="Count"/>.</exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public MerkleConsistencyProof GetConsistencyProof(int fromCount) => GetConsistencyProof(fromCount, Count);
+
+    /// <summary>
+    /// Gets a proof that the tree formed by the first <paramref name="toCount"/> values extends the tree formed by the first
+    /// <paramref name="fromCount"/> values.
+    /// </summary>
+    /// <param name="fromCount">The number of values, from the first, that form the earlier tree.</param>
+    /// <param name="toCount">The number of values, from the first, that form the later tree.</param>
+    /// <returns>Returns an RFC 9162 consistency proof between the two trees.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="toCount"/> is negative or greater than <see cref="Count"/>, or <paramref name="fromCount"/> is negative or
+    /// greater than <paramref name="toCount"/>.
+    /// </exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public MerkleConsistencyProof GetConsistencyProof(int fromCount, int toCount) =>
+        new(fromCount, toCount, structure.GetConsistencyPath(fromCount, toCount));
+
+    /// <summary>
+    /// Gets the leaf entries of the current tree, which are the hashes of its values.
+    /// </summary>
+    /// <returns>Returns the leaf entries of the current tree, in order.</returns>
+    public IReadOnlyList<Hash> GetLeafHashes() => structure.GetLeaves().Select(leaf => leaf.Entry).ToImmutableArray();
+
+    /// <summary>
+    /// Gets the values of the current tree.
+    /// </summary>
+    /// <returns>Returns the values of the current tree, in order.</returns>
+    public IReadOnlyList<T> GetLeafValues() => structure.GetLeaves().Cast<MerkleTreeLeaf<T>>().Select(leaf => leaf.Value).ToImmutableArray();
+
+    /// <summary>
+    /// Gets a non-generic Merkle tree with the same leaf entries and root hash as the current tree.
+    /// </summary>
+    /// <returns>Returns a non-generic Merkle tree that shares the nodes and hash algorithm of the current tree.</returns>
+    /// <remarks>No hashes are computed; the non-generic tree shares the current tree's nodes.</remarks>
+    public MerkleTree ToMerkleTree() => new(structure);
 }

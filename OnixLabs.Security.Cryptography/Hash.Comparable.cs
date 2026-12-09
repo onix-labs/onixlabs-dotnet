@@ -20,6 +20,10 @@ namespace OnixLabs.Security.Cryptography;
 public readonly partial struct Hash
 {
     /// <inheritdoc/>
+    /// <remarks>
+    /// This method compares the hash bytes in order, and is not constant time. It must not be used to compare secret values; use
+    /// <see cref="Equals(Hash)"/>, which is constant time, instead. The same applies to the comparison operators.
+    /// </remarks>
     public int CompareTo(Hash other) => AsReadOnlySpan().SequenceCompareTo(other.AsReadOnlySpan());
 
     /// <inheritdoc/>

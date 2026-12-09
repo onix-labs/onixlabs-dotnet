@@ -17,7 +17,7 @@ using OnixLabs.Core.Text;
 
 namespace OnixLabs.Security.Cryptography;
 
-public abstract partial class MerkleTree
+public sealed partial class MerkleTree
 {
     /// <inheritdoc/>
     public string ToString(IFormatProvider provider) => IBaseCodec.GetString(AsReadOnlySpan(), provider);

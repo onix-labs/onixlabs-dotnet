@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Regenerates the RFC 9162 Merkle tree fixture from the oracle. See README.md for what it needs.
+# Regenerates the RFC 9162 Merkle tree fixtures from the oracle. See README.md for what it needs.
 #
 #   ./generate.sh
 
@@ -24,7 +24,10 @@ FIXTURES=$(cd "$ORACLES/.." && pwd -P)
 VERSION=$(cd "$ORACLES/transparency-dev" && go list -m -f '{{.Version}}' github.com/transparency-dev/merkle)
 
 echo "Running transparency-dev/merkle $VERSION"
-(cd "$ORACLES/transparency-dev" && go run . "$VERSION") > "$FIXTURES/merkle_rfc9162_test.json.tmp"
-mv "$FIXTURES/merkle_rfc9162_test.json.tmp" "$FIXTURES/merkle_rfc9162_test.json"
+for MODE in tree compact; do
+    if [ "$MODE" = tree ]; then FIXTURE=merkle_rfc9162_test.json; else FIXTURE=merkle_rfc9162_compact_test.json; fi
+    (cd "$ORACLES/transparency-dev" && go run . "$VERSION" "$MODE") > "$FIXTURES/$FIXTURE.tmp"
+    mv "$FIXTURES/$FIXTURE.tmp" "$FIXTURES/$FIXTURE"
+done
 
 echo "Done."

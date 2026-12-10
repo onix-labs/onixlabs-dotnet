@@ -13,6 +13,8 @@
 // limitations under the License.
 
 using System;
+using System.Collections.Generic;
+using System.Numerics;
 using System.Security.Cryptography;
 
 namespace OnixLabs.Security.Cryptography;
@@ -92,6 +94,54 @@ internal abstract class MerkleTreeHasher
     /// <returns>Returns the root hash of an empty tree.</returns>
     /// <exception cref="CryptographicException">Thrown when the hash could not be computed.</exception>
     public static Hash HashEmpty(HashAlgorithm algorithm) => ComputeHash(algorithm, []);
+
+    /// <summary>
+    /// Computes the RFC 9162 root hash of a tree from the hashes of its perfect subtrees.
+    /// </summary>
+    /// <param name="algorithm">The hash algorithm that computes the hashes.</param>
+    /// <param name="subtreeHashes">The hashes of the tree's perfect subtrees, largest first, one for each set bit of its size.</param>
+    /// <returns>Returns the RFC 9162 root hash of the tree, or the hash of no bytes when there are no subtrees.</returns>
+    /// <exception cref="CryptographicException">Thrown when the hash could not be computed.</exception>
+    /// <remarks>
+    /// Why: RFC 9162 splits a tree at the largest power of two below its size, so the root of subtrees of 8, 2 and 1 leaves is
+    /// HASH(8, HASH(2, 1)); folding from the smallest subtree reproduces that without recursion.
+    /// </remarks>
+    public static Hash HashSubtrees(HashAlgorithm algorithm, IReadOnlyList<Hash> subtreeHashes)
+    {
+        if (subtreeHashes.Count is 0) return HashEmpty(algorithm);
+
+        Hash result = subtreeHashes[^1];
+
+        for (int index = subtreeHashes.Count - 2; index >= 0; index--)
+            result = HashNode(algorithm, subtreeHashes[index], result);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Computes the RFC 9162 hash of the specified range, from the hashes of its perfect subtrees.
+    /// </summary>
+    /// <param name="algorithm">The hash algorithm that computes the hashes.</param>
+    /// <param name="range">The range, which must be one that RFC 9162's definitions split a tree into.</param>
+    /// <param name="state">The state to pass to <paramref name="getSubtreeHash"/>.</param>
+    /// <param name="getSubtreeHash">The function that gets the hash of a perfect subtree.</param>
+    /// <typeparam name="TState">The type of the state.</typeparam>
+    /// <returns>Returns the RFC 9162 hash of the range, MTH(D[start:start + length]).</returns>
+    /// <exception cref="CryptographicException">Thrown when the hash could not be computed.</exception>
+    /// <remarks>
+    /// Why: this is on the path of every proof, so it allocates nothing. A range whose length is a power of two is a single stored subtree and
+    /// needs no hashing; any other range is its largest perfect subtree joined with the hash of the rest, which is how RFC 9162 splits it.
+    /// </remarks>
+    public static Hash HashRange<TState>(HashAlgorithm algorithm, MerkleTreeRange range, TState state, Func<TState, MerkleSubtree, Hash> getSubtreeHash)
+    {
+        long size = 1L << BitOperations.Log2((ulong)range.Length);
+        Hash first = getSubtreeHash(state, MerkleSubtree.FromValid(range.Start, size));
+
+        if (size == range.Length) return first;
+
+        Hash rest = HashRange(algorithm, new MerkleTreeRange(range.Start + size, range.Length - size), state, getSubtreeHash);
+        return HashNode(algorithm, first, rest);
+    }
 
     /// <summary>
     /// Gets the length, in bytes, of the hashes that the specified hash algorithm produces.

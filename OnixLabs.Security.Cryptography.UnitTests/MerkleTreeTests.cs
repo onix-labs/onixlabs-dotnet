@@ -575,6 +575,11 @@ public sealed class MerkleTreeTests
         Assert.Empty(tree.GetConsistencyProof(0).Path);
         Assert.True(tree.GetConsistencyProof(0).Verify(tree.GetHash(0), tree.Hash, algorithm));
         Assert.False(new MerkleConsistencyProof(0, 9, [otherRoot]).Verify(tree.GetHash(0), tree.Hash, algorithm));
+        Assert.False(tree.GetConsistencyProof(0).Verify(otherRoot, tree.Hash, algorithm));
+        Assert.False(tree.GetConsistencyProof(0).Verify(tree.Hash, tree.Hash, algorithm));
+        Assert.True(new MerkleConsistencyProof(0, 0, []).Verify(tree.GetHash(0), tree.GetHash(0), algorithm));
+        Assert.False(new MerkleConsistencyProof(0, 0, []).Verify(tree.GetHash(0), otherRoot, algorithm));
+        Assert.False(new MerkleConsistencyProof(0, 0, []).Verify(otherRoot, otherRoot, algorithm));
     }
 
     [Fact(DisplayName = "MerkleTree should give different roots for the leaf lists that collide under the 16.x MerkleTree rule")]

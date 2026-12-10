@@ -63,8 +63,10 @@ public sealed partial class MerkleConsistencyProof
     /// <param name="toRoot">The root hash of the later tree.</param>
     /// <returns>Returns <see langword="true"/> if the proof shows that the later tree extends the earlier tree; otherwise, <see langword="false"/>.</returns>
     /// <remarks>
-    /// Why: RFC 9162 defines verification only for 0 &lt; FromSize &lt; ToSize. Two trees of the same size are consistent only when their roots
-    /// are equal, and every tree extends the empty tree; both cases take an empty path, as in the transparency-dev reference implementation.
+    /// Why: RFC 9162 defines verification only for 0 &lt; FromSize &lt; ToSize. Every tree extends the empty tree, and two trees of the same size
+    /// are consistent only when their roots are equal; both cases take an empty path, as in the transparency-dev reference implementation.
+    /// Unlike that implementation, an empty earlier tree must also have the empty tree's root, the hash of no bytes, so that no other root
+    /// can pass as the root of an empty tree.
     /// </remarks>
     private bool Verify(HashAlgorithm algorithm, Hash fromRoot, Hash toRoot)
     {
@@ -75,8 +77,8 @@ public sealed partial class MerkleConsistencyProof
         foreach (Hash hash in path)
             if (hash.Length != hashLength) return false;
 
+        if (FromSize is 0) return path.IsEmpty && fromRoot == MerkleTreeHasher.HashEmpty(algorithm) && (ToSize is not 0 || toRoot == fromRoot);
         if (FromSize == ToSize) return path.IsEmpty && fromRoot == toRoot;
-        if (FromSize is 0) return path.IsEmpty;
         if (path.IsEmpty) return false;
 
         return VerifyPath(algorithm, fromRoot, toRoot);

@@ -102,6 +102,7 @@ Strongly typed cryptographic primitives and structures with value semantics, des
 -   Extensions for `HashAlgorithm`
 -   FIPS-202 SHA-3 implementation (SHA3-224/256/384/512, SHAKE128/256) on every platform, with .NET's static `HashData` methods, using .NET's own SHA-3 where it is supported and managed code elsewhere
 -   RFC 9162 Merkle trees (`MerkleTree`, `MerkleTree<T>`), immutable with cheap appends, and their inclusion and consistency proofs (`MerkleInclusionProof`, `MerkleConsistencyProof`)
+-   Merkle tree frontiers that follow a tree's root in a few dozen hashes (`MerkleTreeFrontier`), trees computed from stored subtree hashes (`StoredMerkleTree`), and proofs for several leaves at once (`MerkleMultiInclusionProof`)
 -   Cryptographic salt value type (`Salt`)
 -   Encrypted-in-memory secret handling (`Secret`)
 -   Common cryptographic primitive abstraction (`ICryptoPrimitive`)

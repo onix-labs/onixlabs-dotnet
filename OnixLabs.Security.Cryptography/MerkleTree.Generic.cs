@@ -19,9 +19,18 @@ namespace OnixLabs.Security.Cryptography;
 /// </summary>
 /// <typeparam name="T">The type of the values, which computes its own hash.</typeparam>
 /// <remarks>
+/// <para>
 /// Each value's hash, computed with the tree's hash algorithm, is its leaf entry, which RFC 9162 then hashes again as HASH(0x00 || entry). In
 /// every other way, the tree behaves as <see cref="MerkleTree"/> does: it never changes, and adding values returns a new tree that
 /// shares the nodes of the current one.
+/// </para>
+/// <para>
+/// The hash algorithm can be supplied in two ways. A function, such as <c>SHA256.Create</c>, is recommended: each operation creates its own
+/// instance and disposes it, so there is no lock, nothing for the caller to keep alive or dispose, and several threads can work at once. It
+/// costs about 0.2 µs more per operation, such as adding a leaf, than a shared instance, and nothing measurable when building a tree. A
+/// shared <see cref="System.Security.Cryptography.HashAlgorithm"/> instance suits a single thread doing many operations in a tight loop; the
+/// tree locks it while hashing.
+/// </para>
 /// </remarks>
 public sealed partial class MerkleTree<T> : ICryptoPrimitive<MerkleTree<T>> where T : IHashable
 {

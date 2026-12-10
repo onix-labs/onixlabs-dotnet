@@ -15,6 +15,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
 
@@ -143,7 +144,7 @@ internal sealed class MerkleTreeStructure
         if (count == Count) return Hash;
 
         return hasher.Use((tree: this, count), static (algorithm, state) =>
-            state.count is 0 ? MerkleTreeHasher.HashEmpty(algorithm) : state.tree.GetSubtreeHash(algorithm, 0, state.count));
+            state.count is 0 ? MerkleTreeHasher.HashEmpty(algorithm) : state.tree.HashRange(algorithm, new MerkleTreeRange(0, state.count)));
     }
 
     /// <summary>
@@ -161,7 +162,7 @@ internal sealed class MerkleTreeStructure
         RequireWithinRangeInclusive(count, 1, Count, "The count must be between one and the number of leaves in the tree.");
         RequireWithinRangeInclusive(index, 0, count - 1, "The index must be between zero and one less than the count.");
 
-        return hasher.Use((tree: this, index, count), static (algorithm, state) => state.tree.ComputeInclusionPath(algorithm, state.index, state.count));
+        return HashRanges(MerkleTreeRanges.GetInclusionRanges(index, count));
     }
 
     /// <summary>
@@ -185,16 +186,30 @@ internal sealed class MerkleTreeStructure
 
         if (fromCount == 0 || fromCount == toCount) return [];
 
-        return hasher.Use((tree: this, fromCount, toCount), static (algorithm, state) =>
-            state.tree.ComputeConsistencyPath(algorithm, state.fromCount, state.toCount));
+        return HashRanges(MerkleTreeRanges.GetConsistencyRanges(fromCount, toCount));
     }
 
     /// <summary>
-    /// Gets the largest power of two that is less than the specified number.
+    /// Gets the path of a multi-inclusion proof for the specified leaves, in the tree formed by the first <paramref name="count"/> leaves.
     /// </summary>
-    /// <param name="number">The number, which must be at least two.</param>
-    /// <returns>Returns the largest power of two that is less than the specified number; RFC 9162 calls it k.</returns>
-    private static int GetSplit(int number) => 1 << BitOperations.Log2((uint)(number - 1));
+    /// <param name="indexes">The zero-based indexes of the shown leaves, strictly ascending, each less than <paramref name="count"/>.</param>
+    /// <param name="count">The number of leaves, from the first, that form the tree.</param>
+    /// <returns>Returns the hashes of every largest subtree that holds none of the shown leaves, from left to right.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="count"/> is not between one and <see cref="Count"/>.</exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public ImmutableArray<Hash> GetMultiInclusionPath(IReadOnlyList<long> indexes, int count)
+    {
+        RequireWithinRangeInclusive(count, 1, Count, "The count must be between one and the number of leaves in the tree.");
+
+        return HashRanges(MerkleTreeRanges.GetMultiInclusionRanges(indexes, count));
+    }
+
+    /// <summary>
+    /// Creates a frontier with the same leaves, root and hash algorithm as the current tree.
+    /// </summary>
+    /// <returns>Returns a frontier holding the hashes of the current tree's perfect subtrees.</returns>
+    /// <remarks>No hashes are computed: the tree already holds its perfect subtrees.</remarks>
+    public MerkleTreeFrontier ToFrontier() => MerkleTreeFrontier.FromSubtrees(hasher, [.. subtrees.Select(node => node.Hash)], Count, Hash);
 
     /// <summary>
     /// Creates a tree from existing subtrees and the leaves created from the specified items.
@@ -237,71 +252,54 @@ internal sealed class MerkleTreeStructure
         }
 
         ImmutableArray<MerkleTreeNode> result = builder.ToImmutable();
-        return new MerkleTreeStructure(hasher, result, newCount, ComputeRootHash(algorithm, result));
+        return new MerkleTreeStructure(hasher, result, newCount, MerkleTreeHasher.HashSubtrees(algorithm, [.. result.Select(node => node.Hash)]));
     }
 
     /// <summary>
-    /// Computes the RFC 9162 root hash of a tree from its perfect subtrees.
+    /// Computes the RFC 9162 hashes of the specified ranges, from the tree's stored perfect subtrees.
     /// </summary>
-    /// <param name="algorithm">The hash algorithm that computes the hashes.</param>
-    /// <param name="subtrees">The perfect subtrees of the tree, largest first.</param>
-    /// <returns>Returns the RFC 9162 root hash of the tree.</returns>
-    /// <remarks>
-    /// Why: RFC 9162 splits a tree at the largest power of two below its size, so the root of subtrees of 8, 2 and 1 leaves is
-    /// HASH(8, HASH(2, 1)); folding from the smallest subtree reproduces that without recursion.
-    /// </remarks>
-    private static Hash ComputeRootHash(HashAlgorithm algorithm, ImmutableArray<MerkleTreeNode> subtrees)
+    /// <param name="ranges">The ranges, each one that RFC 9162's definitions split the tree into.</param>
+    /// <returns>Returns the hashes of the ranges, in the same order.</returns>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    private ImmutableArray<Hash> HashRanges(List<MerkleTreeRange> ranges) => hasher.Use((tree: this, ranges), static (algorithm, state) =>
     {
-        if (subtrees.IsEmpty) return MerkleTreeHasher.HashEmpty(algorithm);
+        ImmutableArray<Hash>.Builder hashes = ImmutableArray.CreateBuilder<Hash>(state.ranges.Count);
 
-        Hash result = subtrees[^1].Hash;
+        foreach (MerkleTreeRange range in state.ranges)
+            hashes.Add(state.tree.HashRange(algorithm, range));
 
-        for (int index = subtrees.Length - 2; index >= 0; index--)
-            result = MerkleTreeHasher.HashNode(algorithm, subtrees[index].Hash, result);
-
-        return result;
-    }
+        return hashes.MoveToImmutable();
+    });
 
     /// <summary>
-    /// Computes RFC 9162's MTH(D[start:start + length]), the hash of the subtree of the specified leaves.
+    /// Computes the RFC 9162 hash of the specified range, MTH(D[start:start + length]), from the tree's stored perfect subtrees.
     /// </summary>
     /// <param name="algorithm">The hash algorithm that computes the hashes.</param>
-    /// <param name="start">The zero-based index of the first leaf of the subtree.</param>
-    /// <param name="length">The number of leaves in the subtree, which must be at least one.</param>
-    /// <returns>Returns the RFC 9162 hash of the subtree.</returns>
-    /// <remarks>
-    /// Why: every range that RFC 9162 splits a tree into begins at a multiple of its own largest power of two, so a range whose length is a
-    /// power of two is always a stored perfect subtree, and needs no hashing.
-    /// </remarks>
-    private Hash GetSubtreeHash(HashAlgorithm algorithm, int start, int length)
-    {
-        if (BitOperations.IsPow2(length)) return FindPerfectSubtree(start, length).Hash;
-
-        int split = GetSplit(length);
-        Hash left = FindPerfectSubtree(start, split).Hash;
-        Hash right = GetSubtreeHash(algorithm, start + split, length - split);
-
-        return MerkleTreeHasher.HashNode(algorithm, left, right);
-    }
+    /// <param name="range">The range, which must be one that RFC 9162's definitions split the tree into.</param>
+    /// <returns>Returns the RFC 9162 hash of the range.</returns>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    private Hash HashRange(HashAlgorithm algorithm, MerkleTreeRange range) =>
+        MerkleTreeHasher.HashRange(algorithm, range, this, static (tree, subtree) => tree.FindPerfectSubtree(subtree).Hash);
 
     /// <summary>
     /// Finds the stored perfect subtree that begins at the specified leaf and has the specified number of leaves.
     /// </summary>
-    /// <param name="start">The zero-based index of the first leaf of the subtree, which must be a multiple of <paramref name="size"/>.</param>
-    /// <param name="size">The number of leaves in the subtree, which must be a power of two.</param>
+    /// <param name="subtree">The perfect subtree to find, which must lie within the tree.</param>
     /// <returns>Returns the stored perfect subtree that begins at the specified leaf and has the specified number of leaves.</returns>
     /// <remarks>
     /// Why: aligned power-of-two ranges either nest or do not overlap, so the subtree lies wholly inside one of the tree's perfect subtrees,
     /// and is reached from it by halving.
     /// </remarks>
-    private MerkleTreeNode FindPerfectSubtree(int start, int size)
+    private MerkleTreeNode FindPerfectSubtree(MerkleSubtree subtree)
     {
+        int start = (int)subtree.Start;
+        int size = (int)subtree.Size;
         int offset = 0;
 
-        foreach (MerkleTreeNode subtree in subtrees)
+        foreach (MerkleTreeNode node in subtrees)
         {
-            if (start < offset + subtree.Size) return Descend(subtree, offset, start, size);
-            offset += subtree.Size;
+            if (start < offset + node.Size) return Descend(node, offset, start, size);
+            offset += node.Size;
         }
 
         throw new InvalidOperationException("The subtree lies outside the tree.");
@@ -334,88 +332,5 @@ internal sealed class MerkleTreeStructure
         }
 
         return node;
-    }
-
-    /// <summary>
-    /// Computes RFC 9162's PATH(index, D[count]).
-    /// </summary>
-    /// <param name="algorithm">The hash algorithm that computes the hashes.</param>
-    /// <param name="index">The zero-based index of the leaf.</param>
-    /// <param name="count">The number of leaves, from the first, that form the tree.</param>
-    /// <returns>Returns the inclusion path, ordered from the leaf towards the root.</returns>
-    /// <remarks>
-    /// Why: RFC 9162 defines the path recursively, appending a sibling after each recursive call. This walks from the root down instead,
-    /// collecting the same siblings in the opposite order, and reverses them.
-    /// </remarks>
-    private ImmutableArray<Hash> ComputeInclusionPath(HashAlgorithm algorithm, int index, int count)
-    {
-        ImmutableArray<Hash>.Builder path = ImmutableArray.CreateBuilder<Hash>();
-        int start = 0;
-        int length = count;
-
-        while (length > 1)
-        {
-            int split = GetSplit(length);
-
-            if (index < split)
-            {
-                path.Add(GetSubtreeHash(algorithm, start + split, length - split));
-                length = split;
-            }
-            else
-            {
-                path.Add(GetSubtreeHash(algorithm, start, split));
-                start += split;
-                index -= split;
-                length -= split;
-            }
-        }
-
-        path.Reverse();
-        return path.DrainToImmutable();
-    }
-
-    /// <summary>
-    /// Computes RFC 9162's PROOF(fromCount, D[toCount]), which is SUBPROOF(fromCount, D[toCount], true).
-    /// </summary>
-    /// <param name="algorithm">The hash algorithm that computes the hashes.</param>
-    /// <param name="fromCount">The number of leaves in the earlier tree, which must be between one and <paramref name="toCount"/>, exclusive.</param>
-    /// <param name="toCount">The number of leaves in the later tree.</param>
-    /// <returns>Returns the consistency path.</returns>
-    /// <remarks>
-    /// Why: as for <see cref="ComputeInclusionPath"/>, this walks from the root down and reverses. The earlier tree's own hash is added last,
-    /// so that it comes first, only once the walk has left the earlier tree's right edge, which is when SUBPROOF's flag becomes false.
-    /// </remarks>
-    private ImmutableArray<Hash> ComputeConsistencyPath(HashAlgorithm algorithm, int fromCount, int toCount)
-    {
-        ImmutableArray<Hash>.Builder path = ImmutableArray.CreateBuilder<Hash>();
-        int start = 0;
-        int earlier = fromCount;
-        int length = toCount;
-        bool isWholeEarlierTree = true;
-
-        while (earlier != length)
-        {
-            int split = GetSplit(length);
-
-            if (earlier <= split)
-            {
-                path.Add(GetSubtreeHash(algorithm, start + split, length - split));
-                length = split;
-            }
-            else
-            {
-                path.Add(GetSubtreeHash(algorithm, start, split));
-                start += split;
-                earlier -= split;
-                length -= split;
-                isWholeEarlierTree = false;
-            }
-        }
-
-        if (!isWholeEarlierTree) path.Add(GetSubtreeHash(algorithm, start, length));
-
-        path.Reverse();
-        return path.DrainToImmutable();
     }
 }

@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+using System.Linq;
+
 namespace OnixLabs.Security.Cryptography.UnitTests.Data;
 
 /// <summary>
@@ -73,6 +75,18 @@ public sealed class Rfc9162MerkleReference(Func<byte[], byte[]> hash)
     public byte[][] Proof(int m, byte[][] leaves) => SubProof(m, leaves, true);
 
     /// <summary>
+    /// Computes the library's multi-inclusion proof for the specified leaves: the Merkle Tree Hash of every largest subtree, by RFC 9162's
+    /// splits, that holds none of the shown leaves, from left to right.
+    /// </summary>
+    /// <param name="shown">The zero-based indexes of the shown leaves.</param>
+    /// <param name="leaves">The leaf entries, D[n].</param>
+    /// <returns>Returns the multi-inclusion proof's hashes.</returns>
+    /// <remarks>
+    /// This is not in RFC 9162; it transcribes the library's own definition in the same recursive style, on copies of the leaf list.
+    /// </remarks>
+    public byte[][] MultiProof(ISet<int> shown, byte[][] leaves) => MultiProof(shown, 0, leaves);
+
+    /// <summary>
     /// Gets k, the largest power of two smaller than the specified number.
     /// </summary>
     /// <param name="n">The number, which is greater than one.</param>
@@ -82,6 +96,26 @@ public sealed class Rfc9162MerkleReference(Func<byte[], byte[]> hash)
         int k = 1;
         while (k * 2 < n) k *= 2;
         return k;
+    }
+
+    /// <summary>
+    /// Computes the multi-inclusion proof of the subtree of the specified leaves, which begin at the specified index of the whole tree.
+    /// </summary>
+    /// <param name="shown">The zero-based indexes, in the whole tree, of the shown leaves.</param>
+    /// <param name="offset">The index, in the whole tree, of the first of <paramref name="leaves"/>.</param>
+    /// <param name="leaves">The leaf entries of the subtree.</param>
+    /// <returns>Returns the proof's hashes for the subtree.</returns>
+    private byte[][] MultiProof(ISet<int> shown, int offset, byte[][] leaves)
+    {
+        // A subtree that holds no shown leaf is hidden whole: its hash is part of the proof.
+        if (!Enumerable.Range(offset, leaves.Length).Any(shown.Contains)) return [Mth(leaves)];
+
+        // A shown leaf needs no hash: the verifier hashes it.
+        if (leaves.Length == 1) return [];
+
+        // Otherwise, split as MTH does, and take the left subtree's hashes, then the right's.
+        int k = Split(leaves.Length);
+        return [.. MultiProof(shown, offset, leaves[..k]), .. MultiProof(shown, offset + k, leaves[k..])];
     }
 
     /// <summary>

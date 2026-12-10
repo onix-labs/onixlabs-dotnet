@@ -26,7 +26,8 @@ public sealed partial class MerkleTree<T>
     /// <param name="leaves">The values, in order; there may be none.</param>
     /// <param name="algorithm">
     /// The hash algorithm that the tree uses. The caller keeps ownership of it, and must not dispose it while the tree, or any tree made from
-    /// it, is in use. The tree locks it while hashing, so it must not be used by code that does not also lock it.
+    /// it, is in use. The tree locks it while hashing, so it must not be used by code that does not also lock it. This suits a single thread
+    /// doing many operations in a tight loop; otherwise, prefer the overload that takes a function.
     /// </param>
     /// <returns>Returns a new Merkle tree containing the specified values.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="leaves"/> or <paramref name="algorithm"/> is <see langword="null"/>.</exception>
@@ -39,7 +40,7 @@ public sealed partial class MerkleTree<T>
     /// <param name="leaves">The values, in order; there may be none.</param>
     /// <param name="algorithmFactory">
     /// The function that creates the hash algorithm that the tree uses. Each operation creates its own instance and disposes it afterwards, so
-    /// several threads can use the tree, and any tree made from it, at once.
+    /// several threads can use the tree, and any tree made from it, at once. This is the recommended way to supply the algorithm.
     /// </param>
     /// <returns>Returns a new Merkle tree containing the specified values.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="leaves"/> or <paramref name="algorithmFactory"/> is <see langword="null"/>.</exception>

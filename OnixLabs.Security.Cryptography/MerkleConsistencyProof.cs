@@ -37,6 +37,10 @@ namespace OnixLabs.Security.Cryptography;
 /// As in RFC 9162, a proof binds the two roots only together with their sizes. Take <see cref="FromSize"/> and <see cref="ToSize"/> from
 /// the same trusted source as the roots, such as signed tree heads, and not from the proof's sender alone.
 /// </para>
+/// <para>
+/// Every tree extends the empty tree, so a proof from an earlier size of zero has an empty path. It verifies only when the earlier root is
+/// the empty tree's root, the hash of no bytes.
+/// </para>
 /// </remarks>
 public sealed partial class MerkleConsistencyProof(long fromSize, long toSize, IEnumerable<Hash> path)
 {

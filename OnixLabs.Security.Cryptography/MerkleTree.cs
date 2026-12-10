@@ -26,8 +26,14 @@ namespace OnixLabs.Security.Cryptography;
 /// </para>
 /// <para>
 /// A tree never changes. Adding leaves returns a new tree that shares the nodes of the current one, so adding a leaf computes about log n new
-/// hashes, and every earlier tree stays valid. Trees can therefore be shared between threads; see the <c>Create</c> overloads for how the hash
-/// algorithm is shared.
+/// hashes, and every earlier tree stays valid. Trees can therefore be shared between threads.
+/// </para>
+/// <para>
+/// The hash algorithm can be supplied in two ways. A function, such as <c>SHA256.Create</c>, is recommended: each operation creates its own
+/// instance and disposes it, so there is no lock, nothing for the caller to keep alive or dispose, and several threads can work at once. It
+/// costs about 0.2 µs more per operation, such as adding a leaf, than a shared instance, and nothing measurable when building a tree. A
+/// shared <see cref="System.Security.Cryptography.HashAlgorithm"/> instance suits a single thread doing many operations in a tight loop; the
+/// tree locks it while hashing.
 /// </para>
 /// </remarks>
 public sealed partial class MerkleTree : ICryptoPrimitive<MerkleTree>

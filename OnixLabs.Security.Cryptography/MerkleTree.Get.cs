@@ -77,8 +77,46 @@ public sealed partial class MerkleTree
         new(fromCount, toCount, structure.GetConsistencyPath(fromCount, toCount));
 
     /// <summary>
+    /// Gets a proof that the leaves at the specified indexes are included in the current tree.
+    /// </summary>
+    /// <param name="indexes">The zero-based indexes of the leaves to show, in any order.</param>
+    /// <returns>Returns a multi-inclusion proof for the leaves at the specified indexes, which it holds in ascending order.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="indexes"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when there are no indexes, or an index appears more than once.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when an index is negative, or not less than <see cref="Count"/>.</exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public MerkleMultiInclusionProof GetMultiInclusionProof(IEnumerable<int> indexes) => GetMultiInclusionProof(indexes, Count);
+
+    /// <summary>
+    /// Gets a proof that the leaves at the specified indexes are included in the tree formed by the first <paramref name="count"/> leaves.
+    /// </summary>
+    /// <param name="indexes">The zero-based indexes of the leaves to show, in any order.</param>
+    /// <param name="count">The number of leaves, from the first, that form the tree.</param>
+    /// <returns>Returns a multi-inclusion proof for the leaves at the specified indexes, which it holds in ascending order.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="indexes"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when there are no indexes, or an index appears more than once.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="count"/> is not between one and <see cref="Count"/>, or an index is negative or not less than it.
+    /// </exception>
+    /// <exception cref="CryptographicException">Thrown when a hash could not be computed.</exception>
+    public MerkleMultiInclusionProof GetMultiInclusionProof(IEnumerable<int> indexes, int count)
+    {
+        RequireWithinRangeInclusive(count, 1, Count, "The count must be between one and the number of leaves in the tree.");
+        long[] sorted = MerkleTreeRanges.SortIndexes(RequireNotNull(indexes).Select(index => (long)index), count);
+
+        return new MerkleMultiInclusionProof(count, sorted, structure.GetMultiInclusionPath(sorted, count));
+    }
+
+    /// <summary>
     /// Gets the leaf entries of the current tree.
     /// </summary>
     /// <returns>Returns the leaf entries of the current tree, in order, as they were added.</returns>
     public IReadOnlyList<Hash> GetLeafHashes() => structure.GetLeaves().Select(leaf => leaf.Entry).ToImmutableArray();
+
+    /// <summary>
+    /// Gets the frontier of the current tree: the root hashes of its perfect subtrees alone, with the same root and hash algorithm.
+    /// </summary>
+    /// <returns>Returns a frontier for the current tree, to which leaves can be added without holding the tree.</returns>
+    /// <remarks>No hashes are computed: the tree already holds its perfect subtrees.</remarks>
+    public MerkleTreeFrontier ToFrontier() => structure.ToFrontier();
 }

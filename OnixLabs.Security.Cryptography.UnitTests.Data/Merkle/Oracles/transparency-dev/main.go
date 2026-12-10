@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // Command merkle-oracle writes RFC 9162 Merkle tree vectors made by transparency-dev/merkle, the library behind Certificate Transparency
-// and Sigstore logs, as JSON on standard output. Every proof it writes is first checked by that library's own verifier.
+// and Sigstore logs, as JSON on standard output. In "tree" mode, every proof it writes is first checked by that library's own verifier.
+// In "compact" mode, it writes the compact range (the tree's right edge) at every size, and every node the range reports as completed.
 package main
 
 import (
@@ -28,6 +29,7 @@ import (
 	mrand "math/rand/v2"
 	"os"
 
+	"github.com/transparency-dev/merkle/compact"
 	"github.com/transparency-dev/merkle/proof"
 	"github.com/transparency-dev/merkle/rfc6962"
 	"github.com/transparency-dev/merkle/testonly"
@@ -71,10 +73,99 @@ type fixture struct {
 	Algorithms     []algorithmVectors `json:"algorithms"`
 }
 
+// compactLeafCount is the number of leaves in the compact vectors, where leaf i is the eight bytes of i, big-endian. It passes 128, so
+// that every size up to a seven-level merge is covered.
+const compactLeafCount = 129
+
+type completedNode struct {
+	Start uint64 `json:"start"`
+	Size  uint64 `json:"size"`
+	Hash  string `json:"hash"`
+}
+
+type compactAlgorithmVectors struct {
+	Algorithm string          `json:"algorithm"`
+	Roots     []string        `json:"roots"`
+	Frontiers [][]string      `json:"frontiers"`
+	Completed []completedNode `json:"completed"`
+}
+
+type compactFixture struct {
+	Source     string                    `json:"source"`
+	LeafCount  uint64                    `json:"leafCount"`
+	Algorithms []compactAlgorithmVectors `json:"algorithms"`
+}
+
+var algorithms = []struct {
+	name string
+	hash crypto.Hash
+}{{"SHA256", crypto.SHA256}, {"SHA384", crypto.SHA384}, {"SHA512", crypto.SHA512}}
+
 func main() {
-	if len(os.Args) != 2 {
-		fail(fmt.Errorf("usage: merkle-oracle <transparency-dev/merkle version>"))
+	if len(os.Args) != 3 || (os.Args[2] != "tree" && os.Args[2] != "compact") {
+		fail(fmt.Errorf("usage: merkle-oracle <transparency-dev/merkle version> tree|compact"))
 	}
+
+	var result any
+	if os.Args[2] == "tree" {
+		result = treeFixture(os.Args[1])
+	} else {
+		result = compactVectors(os.Args[1])
+	}
+
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(result); err != nil {
+		fail(err)
+	}
+}
+
+// compactVectors appends leaves one at a time to a compact range, recording its hashes and root at every size, and every node its
+// visitor reports: each leaf, then each node completed by merging.
+func compactVectors(version string) compactFixture {
+	result := compactFixture{
+		Source:    "github.com/transparency-dev/merkle " + version + ": compact.Range, appended one leaf at a time",
+		LeafCount: compactLeafCount,
+	}
+
+	for _, algorithm := range algorithms {
+		hasher := rfc6962.New(algorithm.hash)
+		factory := compact.RangeFactory{Hash: hasher.HashChildren}
+		r := factory.NewEmptyRange(0)
+		vectors := compactAlgorithmVectors{Algorithm: algorithm.name}
+
+		record := func() {
+			root, err := r.GetRootHash(nil)
+			if err != nil {
+				fail(err)
+			}
+			if r.End() == 0 {
+				root = hasher.EmptyRoot()
+			}
+			vectors.Roots = append(vectors.Roots, hex.EncodeToString(root))
+			vectors.Frontiers = append(vectors.Frontiers, hexAll(r.Hashes()))
+		}
+
+		record()
+		for i := uint64(0); i < compactLeafCount; i++ {
+			leaf := hasher.HashLeaf(binary.BigEndian.AppendUint64(nil, i))
+			err := r.Append(leaf, func(id compact.NodeID, hash []byte) {
+				vectors.Completed = append(vectors.Completed, completedNode{Start: id.Index << id.Level, Size: 1 << id.Level, Hash: hex.EncodeToString(hash)})
+			})
+			if err != nil {
+				fail(err)
+			}
+			record()
+		}
+
+		result.Algorithms = append(result.Algorithms, vectors)
+	}
+
+	return result
+}
+
+// treeFixture makes the tree vectors: roots and every proof of the small tree, and samples of the large tree.
+func treeFixture(version string) fixture {
 
 	leaves := testonly.LeafInputs()
 	for i := 0; i < smallExtraLeaves; i++ {
@@ -91,23 +182,16 @@ func main() {
 	}
 
 	result := fixture{
-		Source:         "github.com/transparency-dev/merkle " + os.Args[1] + ": testonly.Tree, checked with proof.VerifyInclusion and proof.VerifyConsistency",
+		Source:         "github.com/transparency-dev/merkle " + version + ": testonly.Tree, checked with proof.VerifyInclusion and proof.VerifyConsistency",
 		Leaves:         hexAll(leaves),
 		LargeLeafCount: largeLeafCount,
 	}
 
-	for _, algorithm := range []struct {
-		name string
-		hash crypto.Hash
-	}{{"SHA256", crypto.SHA256}, {"SHA384", crypto.SHA384}, {"SHA512", crypto.SHA512}} {
+	for _, algorithm := range algorithms {
 		result.Algorithms = append(result.Algorithms, vectors(algorithm.name, rfc6962.New(algorithm.hash), leaves, large))
 	}
 
-	encoder := json.NewEncoder(os.Stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(result); err != nil {
-		fail(err)
-	}
+	return result
 }
 
 // vectors makes every root, inclusion proof and consistency proof of the small tree, and samples of the large tree, for one algorithm.
